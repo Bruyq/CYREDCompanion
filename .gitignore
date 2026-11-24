@@ -1,0 +1,7 @@
+# Build output
+build/
+
+# Qt Creator per-user settings
+.qtcreator/
+*.user
+*.user.*

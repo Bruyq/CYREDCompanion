@@ -1,0 +1,47 @@
+﻿# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project state
+
+CYREDCompanion is a Cyberpunk RED character manager (Qt 6 Widgets, C++23, CMake). The functional spec is `SPEC.md` (French); v1 as described there is implemented. Tests use Qt Test + CTest. No linter config.
+
+## Toolchain
+
+The project is developed in Qt Creator with the kit **Desktop Qt 6.12.0 MinGW 64-bit**:
+- Qt: `D:/Qt/6.12.0/mingw_64` (passed as `CMAKE_PREFIX_PATH`)
+- Compiler / make: `D:/Qt/Tools/mingw1310_64/bin/` (`g++.exe`, `mingw32-make.exe`)
+- Generator: `MinGW Makefiles`
+- Qt Creator's build dir: `build/Desktop_Qt_6_12_0_MinGW_64_bit_Debug/` — don't delete or reconfigure it with different settings; it is managed by Qt Creator.
+
+## Commands
+
+The MinGW and Qt `bin` directories must be on `PATH` for building and running (the exe needs the Qt DLLs):
+
+```powershell
+$env:PATH = "D:\Qt\Tools\mingw1310_64\bin;D:\Qt\6.12.0\mingw_64\bin;$env:PATH"
+
+# Build using the existing Qt Creator build directory
+cmake --build "build/Desktop_Qt_6_12_0_MinGW_64_bit_Debug"
+
+# Or configure a fresh build dir from scratch
+cmake -S . -B build/cli -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH=D:/Qt/6.12.0/mingw_64
+cmake --build build/cli
+ctest --test-dir build/cli --output-on-failure
+
+# Run
+& "build/Desktop_Qt_6_12_0_MinGW_64_bit_Debug/CYREDCompanion.exe"
+```
+
+If `cmake` is not on `PATH`, Qt's bundled one is typically under `D:/Qt/Tools/CMake_64/bin/`.
+
+## Architecture notes
+
+- `src/core/` → static lib `cyred_core`, **QtCore only, no widgets**. All game rules, value clamping and JSON (de)serialisation live here and are tested in `tests/`.
+  - Catalogues (`Stat.h`, `Role.h`, `SkillCatalog.h`) are `constexpr std::array`s of `QStringView` (`u"..."`); they are the single place for labels and stable JSON keys. The UI builds stat/skill widgets from them at runtime, so adding a skill = adding one catalogue line.
+  - `DiceRoller` takes an injectable `std::function<int()>` source; `RollFormatter` is the only producer of roll result strings (exact formats in SPEC.md, checked by `tst_formatter`).
+  - `CharacterRepository` writes `<uuid>.json` via `QSaveFile` under `AppDataLocation/characters/`.
+- `src/ui/` → `CharacterSelectDialog` and `CharacterSheetWindow` (`.ui` for the static header only). `main.cpp` swaps between them with `setQuitOnLastWindowClosed(false)`.
+- **New source files must be listed in `CMakeLists.txt`** (the `cyred_core` library, the app target, or `cyred_add_test(<name>)` for `tests/<name>.cpp`). Warnings (`-Wall -Wextra` / `/W4`) come from the `cyred_warnings` interface target; keep the build warning-free.
+- Qt 6 only (≥ 6.5). New modules need a `COMPONENTS` entry in `find_package(Qt6 ...)` and `Qt6::<Module>` in `target_link_libraries`.
+- `WIN32_EXECUTABLE TRUE`: the app has no console, so `qDebug()` output is only visible in Qt Creator's Application Output or a debugger.

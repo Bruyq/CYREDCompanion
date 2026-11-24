@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>CharacterSheetWindow</class>
+ <widget class="QMainWindow" name="CharacterSheetWindow">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>1100</width>
+    <height>760</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>Fiche de personnage</string>
+  </property>
+  <widget class="QWidget" name="centralwidget">
+   <layout class="QVBoxLayout" name="centralLayout">
+    <item>
+     <widget class="QGroupBox" name="headerGroup">
+      <property name="title">
+       <string>Identité</string>
+      </property>
+      <layout class="QGridLayout" name="headerLayout">
+       <item row="0" column="0">
+        <widget class="QLabel" name="nameLabel">
+         <property name="text">
+          <string>Nom :</string>
+         </property>
+         <property name="buddy">
+          <cstring>nameEdit</cstring>
+         </property>
+        </widget>
+       </item>
+       <item row="0" column="1">
+        <widget class="QLineEdit" name="nameEdit"/>
+       </item>
+       <item row="0" column="2">
+        <widget class="QLabel" name="roleLabel">
+         <property name="text">
+          <string>Classe :</string>
+         </property>
+         <property name="buddy">
+          <cstring>roleCombo</cstring>
+         </property>
+        </widget>
+       </item>
+       <item row="0" column="3">
+        <widget class="QComboBox" name="roleCombo"/>
+       </item>
+       <item row="1" column="0">
+        <widget class="QLabel" name="abilityLabel">
+         <property name="text">
+          <string>Capacité de rôle :</string>
+         </property>
+        </widget>
+       </item>
+       <item row="1" column="1">
+        <widget class="QPushButton" name="abilityButton">
+         <property name="toolTip">
+          <string>Lancer 1d10 + Rang</string>
+         </property>
+        </widget>
+       </item>
+       <item row="1" column="2">
+        <widget class="QLabel" name="rankLabel">
+         <property name="text">
+          <string>Rang :</string>
+         </property>
+         <property name="buddy">
+          <cstring>rankSpin</cstring>
+         </property>
+        </widget>
+       </item>
+       <item row="1" column="3">
+        <widget class="QSpinBox" name="rankSpin">
+         <property name="maximum">
+          <number>10</number>
+         </property>
+        </widget>
+       </item>
+       <item row="1" column="4">
+        <widget class="QPushButton" name="initiativeButton">
+         <property name="text">
+          <string>Initiative</string>
+         </property>
+         <property name="toolTip">
+          <string>Lancer 1d10 + REF</string>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+    </item>
+    <item>
+     <layout class="QHBoxLayout" name="bodyLayout" stretch="0,1">
+      <item>
+       <widget class="QGroupBox" name="statsGroup">
+        <property name="title">
+         <string>Caractéristiques</string>
+        </property>
+        <layout class="QGridLayout" name="statsLayout"/>
+       </widget>
+      </item>
+      <item>
+       <widget class="QGroupBox" name="skillsGroup">
+        <property name="title">
+         <string>Compétences</string>
+        </property>
+        <layout class="QVBoxLayout" name="skillsGroupLayout">
+         <item>
+          <widget class="QScrollArea" name="skillsScroll">
+           <property name="widgetResizable">
+            <bool>true</bool>
+           </property>
+           <widget class="QWidget" name="skillsContainer">
+            <layout class="QGridLayout" name="skillsLayout"/>
+           </widget>
+          </widget>
+         </item>
+        </layout>
+       </widget>
+      </item>
+     </layout>
+    </item>
+   </layout>
+  </widget>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>
