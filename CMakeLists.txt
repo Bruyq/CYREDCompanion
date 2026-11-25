@@ -30,19 +30,29 @@ add_library(cyred_core STATIC
     src/core/CharacterRepository.h src/core/CharacterRepository.cpp
     src/core/DiceRoller.h      src/core/DiceRoller.cpp
     src/core/RollFormatter.h   src/core/RollFormatter.cpp
+    src/core/ColumnSplit.h     src/core/ColumnSplit.cpp
 )
 target_include_directories(cyred_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(cyred_core PUBLIC Qt6::Core PRIVATE cyred_warnings)
+
+# ---------------------------------------------------------------------------
+# ui: widgets, shared by the application and the widget tests
+# ---------------------------------------------------------------------------
+add_library(cyred_ui STATIC
+    src/ui/CharacterSelectDialog.h src/ui/CharacterSelectDialog.cpp src/ui/CharacterSelectDialog.ui
+    src/ui/CharacterSheetWindow.h  src/ui/CharacterSheetWindow.cpp  src/ui/CharacterSheetWindow.ui
+    src/ui/WheelGuard.h            src/ui/WheelGuard.cpp
+)
+set_target_properties(cyred_ui PROPERTIES AUTOUIC ON AUTOMOC ON)
+target_link_libraries(cyred_ui PUBLIC cyred_core Qt6::Widgets PRIVATE cyred_warnings)
 
 # ---------------------------------------------------------------------------
 # Application
 # ---------------------------------------------------------------------------
 qt_add_executable(CYREDCompanion
     src/main.cpp
-    src/ui/CharacterSelectDialog.h src/ui/CharacterSelectDialog.cpp src/ui/CharacterSelectDialog.ui
-    src/ui/CharacterSheetWindow.h  src/ui/CharacterSheetWindow.cpp  src/ui/CharacterSheetWindow.ui
 )
-target_link_libraries(CYREDCompanion PRIVATE cyred_core Qt6::Widgets cyred_warnings)
+target_link_libraries(CYREDCompanion PRIVATE cyred_ui cyred_warnings)
 set_target_properties(CYREDCompanion PROPERTIES
     MACOSX_BUNDLE TRUE
     WIN32_EXECUTABLE TRUE
@@ -68,7 +78,16 @@ function(cyred_add_test name)
     endif()
 endfunction()
 
+# Widget tests: linked with cyred_ui, run on the offscreen platform (no display needed).
+function(cyred_add_widget_test name)
+    cyred_add_test(${name})
+    target_link_libraries(${name} PRIVATE cyred_ui)
+    set_property(TEST ${name} APPEND PROPERTY ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endfunction()
+
 cyred_add_test(tst_dice)
 cyred_add_test(tst_formatter)
 cyred_add_test(tst_character)
 cyred_add_test(tst_repository)
+cyred_add_test(tst_columns)
+cyred_add_widget_test(tst_sheet)

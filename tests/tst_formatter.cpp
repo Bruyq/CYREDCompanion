@@ -76,6 +76,46 @@ private slots:
         QCOMPARE(RollFormatter::initiative(4, roll).text(), expected);
     }
 
+    void subSkill_data()
+    {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<int>("first");
+        QTest::addColumn<int>("second");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("named normal") << u"Japonais"_s << 6 << 0
+            << u"Résultat pour la compétence Langue (Japonais) : 6(1d10) + 5(INT) + 3(Niveau compétence) = 14"_s;
+        QTest::newRow("named 10") << u"Japonais"_s << 10 << 3
+            << u"Résultat pour la compétence Langue (Japonais) : 10(1d10) + 3(1d10) + 5(INT) + 3(Niveau compétence) = 21"_s;
+        QTest::newRow("named 1") << u"Japonais"_s << 1 << 5
+            << u"Résultat pour la compétence Langue (Japonais) : 1(1d10) - 5(1d10) + 5(INT) + 3(Niveau compétence) = 4"_s;
+        QTest::newRow("unnamed normal") << QString() << 6 << 0
+            << u"Résultat pour la compétence Langue (sans nom) : 6(1d10) + 5(INT) + 3(Niveau compétence) = 14"_s;
+        QTest::newRow("unnamed 10") << u"   "_s << 10 << 3
+            << u"Résultat pour la compétence Langue (sans nom) : 10(1d10) + 3(1d10) + 5(INT) + 3(Niveau compétence) = 21"_s;
+        QTest::newRow("unnamed 1") << QString() << 1 << 5
+            << u"Résultat pour la compétence Langue (sans nom) : 1(1d10) - 5(1d10) + 5(INT) + 3(Niveau compétence) = 4"_s;
+    }
+    void subSkill()
+    {
+        QFETCH(QString, name);
+        QFETCH(int, first);
+        QFETCH(int, second);
+        QFETCH(QString, expected);
+        const D10Roll roll = first == 10 ? crit(second) : first == 1 ? fumble(second) : normal(first);
+        QCOMPARE(RollFormatter::subSkill(*skillIndexFromKey(u"language"), name, 5, 3, roll).text(), expected);
+    }
+
+    void subSkillUsesParentStat()
+    {
+        const RollText r = RollFormatter::subSkill(*skillIndexFromKey(u"play_instrument"), u"Guitare"_s,
+                                                   4, 2, normal(6));
+        QCOMPARE(r.text(),
+                 u"Résultat pour la compétence Jouer d'un instrument (Guitare) : 6(1d10) + 4(TECH) + 2(Niveau compétence) = 12"_s);
+        QCOMPARE(r.title, u"Jet de compétence"_s);
+        QCOMPARE(RollFormatter::subSkill(*skillIndexFromKey(u"local_expert"), u"Watson"_s, 1, 1, normal(1 + 1)).text(),
+                 u"Résultat pour la compétence Expert local (Watson) : 2(1d10) + 1(INT) + 1(Niveau compétence) = 4"_s);
+    }
+
     void negativeTotalShownAsIs()
     {
         QCOMPARE(RollFormatter::initiative(0, fumble(8)).text(), u"Initiative : 1(1d10) - 8(1d10) + 0(REF) = -7"_s);

@@ -121,7 +121,14 @@ inline constexpr std::array<SkillInfo, 66> kSkills{{
 
 inline constexpr std::size_t kSkillCount = kSkills.size();
 
+// "Parent" skills have no level of their own: they hold an ordered list of
+// named sub-skills (e.g. Langue → Japonais), each rolled with the parent's stat.
+inline constexpr std::array<QStringView, 4> kParentSkillKeys{{
+    u"language", u"science", u"local_expert", u"play_instrument",
+}};
+
 const SkillInfo &skillInfo(std::size_t index);
+bool isParentSkill(std::size_t index);
 QStringView skillCategoryName(SkillCategory c);
 std::optional<std::size_t> skillIndexFromKey(QStringView key);
 

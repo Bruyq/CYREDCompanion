@@ -2,25 +2,23 @@
 <ui version="4.0">
  <class>CharacterSheetWindow</class>
  <widget class="QMainWindow" name="CharacterSheetWindow">
-  <property name="geometry">
-   <rect>
-    <x>0</x>
-    <y>0</y>
-    <width>1100</width>
-    <height>760</height>
-   </rect>
-  </property>
   <property name="windowTitle">
    <string>Fiche de personnage</string>
   </property>
   <widget class="QWidget" name="centralwidget">
-   <layout class="QVBoxLayout" name="centralLayout">
+   <property name="focusPolicy">
+    <enum>Qt::FocusPolicy::ClickFocus</enum>
+   </property>
+   <layout class="QVBoxLayout" name="centralLayout" stretch="0,0,1">
     <item>
      <widget class="QGroupBox" name="headerGroup">
       <property name="title">
        <string>Identité</string>
       </property>
       <layout class="QGridLayout" name="headerLayout">
+       <property name="sizeConstraint">
+        <enum>QLayout::SizeConstraint::SetMinimumSize</enum>
+       </property>
        <item row="0" column="0">
         <widget class="QLabel" name="nameLabel">
          <property name="text">
@@ -92,35 +90,35 @@
      </widget>
     </item>
     <item>
-     <layout class="QHBoxLayout" name="bodyLayout" stretch="0,1">
-      <item>
-       <widget class="QGroupBox" name="statsGroup">
-        <property name="title">
-         <string>Caractéristiques</string>
-        </property>
-        <layout class="QGridLayout" name="statsLayout"/>
-       </widget>
-      </item>
-      <item>
-       <widget class="QGroupBox" name="skillsGroup">
-        <property name="title">
-         <string>Compétences</string>
-        </property>
-        <layout class="QVBoxLayout" name="skillsGroupLayout">
-         <item>
-          <widget class="QScrollArea" name="skillsScroll">
-           <property name="widgetResizable">
-            <bool>true</bool>
-           </property>
-           <widget class="QWidget" name="skillsContainer">
-            <layout class="QGridLayout" name="skillsLayout"/>
-           </widget>
-          </widget>
-         </item>
-        </layout>
-       </widget>
-      </item>
-     </layout>
+     <widget class="QGroupBox" name="statsGroup">
+      <property name="title">
+       <string>Caractéristiques</string>
+      </property>
+      <layout class="QGridLayout" name="statsLayout">
+       <property name="sizeConstraint">
+        <enum>QLayout::SizeConstraint::SetMinimumSize</enum>
+       </property>
+      </layout>
+     </widget>
+    </item>
+    <item>
+     <widget class="QScrollArea" name="skillsScroll">
+      <property name="horizontalScrollBarPolicy">
+       <enum>Qt::ScrollBarPolicy::ScrollBarAlwaysOff</enum>
+      </property>
+      <property name="verticalScrollBarPolicy">
+       <enum>Qt::ScrollBarPolicy::ScrollBarAsNeeded</enum>
+      </property>
+      <property name="widgetResizable">
+       <bool>true</bool>
+      </property>
+      <widget class="QWidget" name="skillsContainer">
+       <property name="focusPolicy">
+        <enum>Qt::FocusPolicy::ClickFocus</enum>
+       </property>
+       <layout class="QHBoxLayout" name="skillsLayout"/>
+      </widget>
+     </widget>
     </item>
    </layout>
   </widget>

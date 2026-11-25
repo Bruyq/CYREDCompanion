@@ -2,6 +2,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QTemporaryDir>
 #include <QTest>
@@ -34,8 +35,16 @@ private slots:
         c.setRoleRank(4);
         for (const auto &s : kStats)
             c.setStat(s.stat, static_cast<int>(statIndex(s.stat)) + 1);
+        c.setStatInitial(Stat::LUCK, 2);
+        c.setStatInitial(Stat::EMP, 9);
         for (std::size_t i = 0; i < kSkillCount; ++i)
             c.setSkill(i, static_cast<int>(i % 11));
+        const std::size_t lang = *skillIndexFromKey(u"language");
+        const std::size_t expert = *skillIndexFromKey(u"local_expert");
+        c.addSubSkill(lang, u"Streetslang"_s, 2);
+        c.addSubSkill(lang, u"Japonais"_s, 3);
+        c.addSubSkill(lang, QString(), 0);
+        c.addSubSkill(expert, u"Watson"_s, 4);
         QVERIFY(m_repo->save(c));
 
         const auto loaded = m_repo->load(c.id());
@@ -44,10 +53,94 @@ private slots:
         QCOMPARE(loaded->name(), u"Johnny"_s);
         QCOMPARE(loaded->role(), RoleId::Netrunner);
         QCOMPARE(loaded->roleRank(), 4);
-        for (const auto &s : kStats)
+        for (const auto &s : kStats) {
             QCOMPARE(loaded->stat(s.stat), c.stat(s.stat));
-        for (std::size_t i = 0; i < kSkillCount; ++i)
+            QCOMPARE(loaded->statInitial(s.stat), c.statInitial(s.stat));
+        }
+        QCOMPARE(loaded->statInitial(Stat::LUCK), 2);
+        QCOMPARE(loaded->statInitial(Stat::EMP), 9);
+        for (std::size_t i = 0; i < kSkillCount; ++i) {
             QCOMPARE(loaded->skill(i), c.skill(i));
+            QCOMPARE(loaded->subSkills(i), c.subSkills(i));
+        }
+        QCOMPARE(loaded->subSkills(lang).size(), 3);
+        QCOMPARE(loaded->subSkills(lang)[1], (SubSkill{u"Japonais"_s, 3}));
+    }
+
+    void migrationFromV1()
+    {
+        const QUuid id = QUuid::createUuid();
+        const QByteArray json = R"({
+            "version": 1,
+            "name": "Old",
+            "role": "solo",
+            "roleRank": 3,
+            "stats": { "INT": 5, "LUCK": 6, "EMP": 7 },
+            "skills": { "autofire": 2, "language": 3, "science": 0, "play_instrument": 4 }
+        })";
+        QFile f(m_repo->filePath(id));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(json);
+        f.close();
+
+        const auto c = m_repo->load(id);
+        QVERIFY(c.has_value());
+        QCOMPARE(c->stat(Stat::INT), 5);
+        QCOMPARE(c->stat(Stat::LUCK), 6);
+        QCOMPARE(c->statInitial(Stat::LUCK), 6);
+        QCOMPARE(c->stat(Stat::EMP), 7);
+        QCOMPARE(c->statInitial(Stat::EMP), 7);
+        QCOMPARE(c->skill(*skillIndexFromKey(u"autofire")), 2);
+
+        const std::size_t lang = *skillIndexFromKey(u"language");
+        QCOMPARE(c->skill(lang), 0);
+        QCOMPARE(c->subSkills(lang), (QList<SubSkill>{{QString(), 3}}));
+        QVERIFY(c->subSkills(*skillIndexFromKey(u"science")).isEmpty()); // 0 -> no sub-skill
+        QCOMPARE(c->subSkills(*skillIndexFromKey(u"play_instrument")), (QList<SubSkill>{{QString(), 4}}));
+
+        // Rewritten as v2 on the next save.
+        QVERIFY(m_repo->save(*c));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QJsonObject obj = QJsonDocument::fromJson(f.readAll()).object();
+        QCOMPARE(obj.value(u"version").toInt(), 2);
+        QVERIFY(!obj.value(u"skills").toObject().contains(u"language"));
+        QCOMPARE(obj.value(u"subSkills").toObject().value(u"language").toArray().size(), 1);
+        QCOMPARE(obj.value(u"stats").toObject().value(u"LUCK").toObject().value(u"initial").toInt(), 6);
+    }
+
+    void malformedSubSkills()
+    {
+        const QUuid id = QUuid::createUuid();
+        const QByteArray json = R"({
+            "version": 2,
+            "name": "Messy",
+            "stats": { "LUCK": { "current": 15 }, "EMP": { "initial": -4, "current": "x" } },
+            "subSkills": {
+                "language": [ { "level": 3 }, { "name": "Japonais" }, { "name": "Chinois", "level": 99 }, 7 ],
+                "autofire": [ { "name": "x", "level": 2 } ],
+                "unknown": [ { "name": "y", "level": 1 } ],
+                "science": "not an array"
+            }
+        })";
+        QFile f(m_repo->filePath(id));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(json);
+        f.close();
+
+        const auto c = m_repo->load(id);
+        QVERIFY(c.has_value());
+        QCOMPARE(c->stat(Stat::LUCK), 10);
+        QCOMPARE(c->statInitial(Stat::LUCK), 0);
+        QCOMPARE(c->stat(Stat::EMP), 0);
+        QCOMPARE(c->statInitial(Stat::EMP), 0);
+        const auto &lang = c->subSkills(*skillIndexFromKey(u"language"));
+        QCOMPARE(lang.size(), 4);
+        QCOMPARE(lang[0], (SubSkill{QString(), 3}));
+        QCOMPARE(lang[1], (SubSkill{u"Japonais"_s, 0}));
+        QCOMPARE(lang[2], (SubSkill{u"Chinois"_s, 10}));
+        QCOMPARE(lang[3], (SubSkill{QString(), 0}));
+        QVERIFY(c->subSkills(*skillIndexFromKey(u"autofire")).isEmpty());
+        QVERIFY(c->subSkills(*skillIndexFromKey(u"science")).isEmpty());
     }
 
     void listSortedByName()
@@ -147,14 +240,32 @@ private slots:
         auto c = m_repo->create(u"Johnny"_s);
         QVERIFY(c);
         c->setSkill(*skillIndexFromKey(u"autofire"), 2);
+        c->setStat(Stat::LUCK, 3);
+        c->setStatInitial(Stat::LUCK, 6);
+        c->addSubSkill(*skillIndexFromKey(u"science"), u"Chimie"_s, 1);
         QVERIFY(m_repo->save(*c));
         QFile f(m_repo->filePath(c->id()));
         QVERIFY(f.open(QIODevice::ReadOnly));
         const QJsonObject obj = QJsonDocument::fromJson(f.readAll()).object();
-        QCOMPARE(obj.value(u"version").toInt(), 1);
+        QCOMPARE(obj.value(u"version").toInt(), 2);
         QCOMPARE(obj.value(u"role").toString(), u"rockerboy"_s);
-        QCOMPARE(obj.value(u"stats").toObject().size(), 10);
+        const QJsonObject stats = obj.value(u"stats").toObject();
+        QCOMPARE(stats.size(), 10);
+        QVERIFY(stats.value(u"INT").isDouble());
+        QCOMPARE(stats.value(u"LUCK").toObject().value(u"current").toInt(), 3);
+        QCOMPARE(stats.value(u"LUCK").toObject().value(u"initial").toInt(), 6);
+        QVERIFY(stats.value(u"EMP").isObject());
         QCOMPARE(obj.value(u"skills").toObject().value(u"autofire").toInt(), 2);
+
+        const QJsonObject subSkills = obj.value(u"subSkills").toObject();
+        QCOMPARE(subSkills.size(), 4);
+        for (const auto key : kParentSkillKeys)
+            QVERIFY(subSkills.value(key).isArray());
+        const QJsonArray science = subSkills.value(u"science").toArray();
+        QCOMPARE(science.size(), 1);
+        QCOMPARE(science[0].toObject().value(u"name").toString(), u"Chimie"_s);
+        QCOMPARE(science[0].toObject().value(u"level").toInt(), 1);
+        QVERIFY(subSkills.value(u"play_instrument").toArray().isEmpty());
     }
 };
 

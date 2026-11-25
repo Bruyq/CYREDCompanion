@@ -1,4 +1,5 @@
 #include "core/Character.h"
+#include "core/RollFormatter.h"
 
 #include <QTest>
 
@@ -67,6 +68,106 @@ private slots:
         QCOMPARE(skillInfo(*skillIndexFromKey(u"autofire")).stat, Stat::REF);
         QCOMPARE(skillInfo(*skillIndexFromKey(u"concentration")).stat, Stat::WILL);
         QCOMPARE(skillInfo(*skillIndexFromKey(u"conversation")).stat, Stat::EMP);
+
+        QCOMPARE(kParentSkillKeys.size(), std::size_t(4));
+        int parents = 0;
+        for (std::size_t i = 0; i < kSkillCount; ++i)
+            parents += isParentSkill(i) ? 1 : 0;
+        QCOMPARE(parents, 4);
+        QVERIFY(isParentSkill(*skillIndexFromKey(u"language")));
+        QVERIFY(isParentSkill(*skillIndexFromKey(u"science")));
+        QVERIFY(isParentSkill(*skillIndexFromKey(u"local_expert")));
+        QVERIFY(isParentSkill(*skillIndexFromKey(u"play_instrument")));
+        QVERIFY(!isParentSkill(*skillIndexFromKey(u"martial_arts")));
+        QVERIFY(!isParentSkill(kSkillCount));
+    }
+
+    void luckAndEmpathyHaveTwoValues()
+    {
+        Character c;
+        for (const Stat s : {Stat::LUCK, Stat::EMP}) {
+            QVERIFY(Character::hasInitialValue(s));
+            QCOMPARE(c.stat(s), 0);
+            QCOMPARE(c.statInitial(s), 0);
+            c.setStat(s, 8);
+            c.setStatInitial(s, 3);
+            QCOMPARE(c.stat(s), 8); // current may exceed initial
+            QCOMPARE(c.statInitial(s), 3);
+            c.setStatInitial(s, 99);
+            QCOMPARE(c.statInitial(s), 10);
+            QCOMPARE(c.stat(s), 8);
+            c.setStatInitial(s, -5);
+            QCOMPARE(c.statInitial(s), 0);
+        }
+    }
+
+    void otherStatsHaveNoInitialValue()
+    {
+        Character c;
+        c.setStat(Stat::REF, 6);
+        QVERIFY(!Character::hasInitialValue(Stat::REF));
+        QCOMPARE(c.statInitial(Stat::REF), 6);
+        c.setStatInitial(Stat::REF, 2);
+        QCOMPARE(c.stat(Stat::REF), 6);
+        QCOMPARE(c.statInitial(Stat::REF), 6);
+    }
+
+    void conversationUsesCurrentEmpathy()
+    {
+        Character c;
+        c.setStat(Stat::EMP, 4);
+        c.setStatInitial(Stat::EMP, 9);
+        const std::size_t conv = *skillIndexFromKey(u"conversation");
+        c.setSkill(conv, 2);
+        const Stat stat = skillInfo(conv).stat;
+        const RollText r = RollFormatter::skill(conv, c.stat(stat), c.skill(conv), D10Roll{5, {}, {}});
+        QCOMPARE(r.text(), u"Résultat pour la compétence Conversation : 5(1d10) + 4(EMP) + 2(Niveau compétence) = 11"_s);
+    }
+
+    void parentSkillHasNoLevel()
+    {
+        Character c;
+        const std::size_t lang = *skillIndexFromKey(u"language");
+        c.setSkill(lang, 5);
+        QCOMPARE(c.skill(lang), 0);
+    }
+
+    void subSkills()
+    {
+        Character c;
+        const std::size_t lang = *skillIndexFromKey(u"language");
+        QVERIFY(c.subSkills(lang).isEmpty());
+
+        QCOMPARE(c.addSubSkill(lang, u"Streetslang"_s, 2), 0);
+        QCOMPARE(c.addSubSkill(lang, u"Japonais"_s, 42), 1);
+        QCOMPARE(c.addSubSkill(lang), 2);
+        QCOMPARE(c.subSkills(lang).size(), 3);
+        QCOMPARE(c.subSkills(lang)[0], (SubSkill{u"Streetslang"_s, 2}));
+        QCOMPARE(c.subSkills(lang)[1], (SubSkill{u"Japonais"_s, 10})); // clamped
+        QCOMPARE(c.subSkills(lang)[2], (SubSkill{QString(), 0}));
+        QVERIFY(c.subSkills(lang)[2].isEmpty());
+
+        c.setSubSkillLevel(lang, 2, -3);
+        QCOMPARE(c.subSkills(lang)[2].level, 0);
+        c.setSubSkillLevel(lang, 2, 7);
+        c.setSubSkillName(lang, 2, u"Espagnol"_s);
+        QCOMPARE(c.subSkills(lang)[2], (SubSkill{u"Espagnol"_s, 7}));
+
+        c.removeSubSkill(lang, 1);
+        QCOMPARE(c.subSkills(lang).size(), 2);
+        QCOMPARE(c.subSkills(lang)[0].name, u"Streetslang"_s);
+        QCOMPARE(c.subSkills(lang)[1].name, u"Espagnol"_s);
+
+        // Out-of-range positions are ignored.
+        c.removeSubSkill(lang, 5);
+        c.setSubSkillLevel(lang, -1, 3);
+        c.setSubSkillName(lang, 2, u"x"_s);
+        QCOMPARE(c.subSkills(lang).size(), 2);
+
+        // Non-parent skills never get sub-skills.
+        const std::size_t autofire = *skillIndexFromKey(u"autofire");
+        QCOMPARE(c.addSubSkill(autofire, u"x"_s, 1), -1);
+        QVERIFY(c.subSkills(autofire).isEmpty());
     }
 };
 

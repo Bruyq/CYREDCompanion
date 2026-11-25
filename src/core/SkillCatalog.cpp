@@ -22,6 +22,27 @@ static_assert([] {
     return true;
 }(), "skill keys must be unique");
 
+static_assert([] {
+    for (const auto parent : kParentSkillKeys) {
+        bool found = false;
+        for (const auto &skill : kSkills)
+            found = found || sameText(skill.key, parent);
+        if (!found)
+            return false;
+    }
+    return true;
+}(), "every parent skill key must exist in kSkills");
+
+bool isParentSkill(std::size_t index)
+{
+    if (index >= kSkills.size())
+        return false;
+    for (const auto parent : kParentSkillKeys)
+        if (kSkills[index].key == parent)
+            return true;
+    return false;
+}
+
 const SkillInfo &skillInfo(std::size_t index)
 {
     return kSkills.at(index);

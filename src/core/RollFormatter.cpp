@@ -29,16 +29,37 @@ QString dice(const D10Roll &roll)
     return s;
 }
 
-RollText skill(std::size_t skillIndex, int statValue, int level, const D10Roll &roll)
+namespace {
+RollText skillRoll(const QString &displayName, Stat stat, int statValue, int level, const D10Roll &roll)
 {
-    const SkillInfo &info = skillInfo(skillIndex);
     RollText r;
     r.title = u"Jet de compétence"_s;
     r.expression = u"Résultat pour la compétence %1 : %2 + %3(%4) + %5(Niveau compétence)"_s
-                       .arg(info.nameFr, dice(roll), QString::number(statValue),
-                            statCode(info.stat), QString::number(level));
+                       .arg(displayName, dice(roll), QString::number(statValue),
+                            statCode(stat), QString::number(level));
     r.total = roll.value() + statValue + level;
     return r;
+}
+} // namespace
+
+RollText skill(std::size_t skillIndex, int statValue, int level, const D10Roll &roll)
+{
+    const SkillInfo &info = skillInfo(skillIndex);
+    return skillRoll(info.nameFr.toString(), info.stat, statValue, level, roll);
+}
+
+QString subSkillDisplayName(std::size_t parentIndex, const QString &name)
+{
+    const QString trimmed = name.trimmed();
+    return u"%1 (%2)"_s.arg(skillInfo(parentIndex).nameFr,
+                            trimmed.isEmpty() ? u"sans nom"_s : trimmed);
+}
+
+RollText subSkill(std::size_t parentIndex, const QString &name, int statValue, int level,
+                  const D10Roll &roll)
+{
+    return skillRoll(subSkillDisplayName(parentIndex, name), skillInfo(parentIndex).stat,
+                     statValue, level, roll);
 }
 
 RollText roleAbility(RoleId role, int rank, const D10Roll &roll)
