@@ -85,7 +85,7 @@ Le code est l'abréviation affichée dans les résultats de jets (ex. `4(REF)`).
 |Medtech|Medtech|Médecine|Medicine|
 |Média|Media|Crédibilité|Credibility|
 |Corpo|Exec|Esprit d'équipe|Teamwork|
-|Flic|Lawman|Renforts|Backup|
+|Justicier|Lawman|Renforts|Backup|
 |Fixer|Fixer|Opérateur|Operator|
 |Nomade|Nomad|Moto|Moto|
 

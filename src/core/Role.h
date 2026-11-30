@@ -28,7 +28,7 @@ inline constexpr std::array<RoleInfo, 10> kRoles{{
     {RoleId::Medtech,   u"medtech",   u"Medtech",   u"Medtech",   u"Médecine",              u"Medicine"},
     {RoleId::Media,     u"media",     u"Média",     u"Media",     u"Crédibilité",           u"Credibility"},
     {RoleId::Exec,      u"exec",      u"Corpo",     u"Exec",      u"Esprit d'équipe",       u"Teamwork"},
-    {RoleId::Lawman,    u"lawman",    u"Flic",      u"Lawman",    u"Renforts",              u"Backup"},
+    {RoleId::Lawman,    u"lawman",    u"Justicier", u"Lawman",    u"Renforts",              u"Backup"},
     {RoleId::Fixer,     u"fixer",     u"Fixer",     u"Fixer",     u"Opérateur",             u"Operator"},
     {RoleId::Nomad,     u"nomad",     u"Nomade",    u"Nomad",     u"Moto",                  u"Moto"},
 }};
