@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QList>
+
 #include <functional>
 #include <optional>
 
@@ -17,17 +19,21 @@ struct D10Roll {
 class DiceRoller
 {
 public:
-    using Source = std::function<int()>; // must return 1..10
+    using Source = std::function<int()>; // must return 1..10 (d10) or 1..6 (d6)
 
     DiceRoller();
-    explicit DiceRoller(Source source);
+    explicit DiceRoller(Source d10Source, Source d6Source = &DiceRoller::defaultD6Source);
 
     D10Roll roll();
+    // Rolls `count` d6 (no critical rule); returns each die in order.
+    QList<int> rollD6(int count);
 
     static int defaultSource();
+    static int defaultD6Source();
 
 private:
     Source m_source;
+    Source m_d6Source;
 };
 
 } // namespace cyred

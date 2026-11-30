@@ -3,6 +3,7 @@
 #include "core/Role.h"
 #include "core/SkillCatalog.h"
 #include "core/Stat.h"
+#include "core/WeaponCatalog.h"
 
 #include <QJsonObject>
 #include <QList>
@@ -23,12 +24,20 @@ struct SubSkill {
     friend bool operator==(const SubSkill &, const SubSkill &) = default;
 };
 
+// A weapon owned by the character. Every statistic comes from the catalogue entry `typeId`.
+struct WeaponInstance {
+    QString typeId; // key in kWeapons
+    int ammo = 0;   // current ammunition, in [0, magazine]; 0 without magazine
+
+    friend bool operator==(const WeaponInstance &, const WeaponInstance &) = default;
+};
+
 class Character
 {
 public:
     static constexpr int kMinValue = 0;
     static constexpr int kMaxValue = 10;
-    static constexpr int kFormatVersion = 2;
+    static constexpr int kFormatVersion = 3;
 
     // Creates a character with a fresh UUID and every value at 0.
     explicit Character(QString name = {});
@@ -70,15 +79,30 @@ public:
     void setSubSkillLevel(std::size_t skillIndex, qsizetype pos, int level);
     void removeSubSkill(std::size_t skillIndex, qsizetype pos);
 
+    // Weapons, in the order they were added. Every mutator is a no-op when `pos` is out of range.
+    const QList<WeaponInstance> &weapons() const { return m_weapons; }
+    // Appends a weapon with a full magazine; returns its position, or -1 for an unknown type.
+    qsizetype addWeapon(QStringView typeId);
+    void removeWeapon(qsizetype pos);
+    // Clamped to [0, magazine].
+    void setWeaponAmmo(qsizetype pos, int ammo);
+    void reloadWeapon(qsizetype pos);
+    // Spends `count` rounds; returns false (and spends nothing) if there are not enough.
+    // Weapons without a magazine always succeed and spend nothing.
+    bool consumeAmmo(qsizetype pos, int count);
+    // Index in kWeapons of the weapon at `pos` (the type is always known).
+    std::size_t weaponIndex(qsizetype pos) const;
+
     QJsonObject toJson() const;
     // Tolerant loader: unknown keys ignored, missing values = 0, out-of-range values clamped.
-    // Reads format v1 (migrated) and v2.
+    // Reads format v1, v2 (migrated) and v3.
     static Character fromJson(const QJsonObject &obj);
 
     static int clampValue(int v);
 
 private:
     bool validSubSkill(std::size_t skillIndex, qsizetype pos) const;
+    bool validWeapon(qsizetype pos) const { return pos >= 0 && pos < m_weapons.size(); }
 
     QUuid m_id;
     QString m_name;
@@ -88,6 +112,7 @@ private:
     std::array<int, kStatCount> m_statsInitial{};
     std::array<int, kSkillCount> m_skills{};
     std::array<QList<SubSkill>, kSkillCount> m_subSkills{};
+    QList<WeaponInstance> m_weapons;
 };
 
 } // namespace cyred

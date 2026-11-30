@@ -2,7 +2,7 @@
 
 ## Objectif
 
-Application de bureau pour créer, retrouver et éditer des personnages du jeu de rôle **Cyberpunk RED**, et lancer leurs jets de dés (compétences, capacité de rôle, initiative) directement depuis la fiche.
+Application de bureau pour créer, retrouver et éditer des personnages du jeu de rôle **Cyberpunk RED**, et lancer leurs jets de dés (compétences, capacité de rôle, initiative, attaques et dégâts des armes) directement depuis la fiche.
 
 ## Stack technique
 
@@ -28,9 +28,11 @@ cyberpunk-red/
 │   │   ├── SkillCatalog.h/.cpp       # catalogue des compétences et caractéristique associée
 │   │   ├── Character.h/.cpp          # modèle du personnage
 │   │   ├── CharacterRepository.h/.cpp# lecture / écriture / suppression des fichiers JSON
-│   │   ├── DiceRoller.h/.cpp         # jets de 1d10 avec règles critiques
+│   │   ├── DiceRoller.h/.cpp         # jets de 1d10 avec règles critiques, jets de d6
 │   │   ├── RollFormatter.h/.cpp      # construction du texte détaillé des résultats
-│   │   └── ColumnSplit.h/.cpp        # répartition des sections de compétences en colonnes (fonction pure)
+│   │   ├── ColumnSplit.h/.cpp        # répartition des sections de compétences en colonnes (fonction pure)
+│   │   ├── WeaponCatalog.h/.cpp      # catalogue des armes, tranches et tables de portée
+│   │   └── WeaponAttack.h/.cpp       # règles des armes (munitions, visée, portées touchées, blessure critique)
 │   ├── ui/            # bibliothèque statique cyred_ui (Qt Widgets), liée par l'application et les tests d'interface
 │   │   ├── CharacterSelectDialog.h/.cpp/.ui  # fenêtre initiale
 │   │   ├── CharacterSheetWindow.h/.cpp/.ui   # fenêtre principale d'édition
@@ -43,14 +45,15 @@ cyberpunk-red/
     ├── tst\\\_character.cpp
     ├── tst\\\_repository.cpp
     ├── tst\\\_columns.cpp
+    ├── tst\\\_weapons.cpp
     └── tst\\\_sheet.cpp        # tests d'interface (plateforme offscreen)
 ```
 
 Règles :
 
 * Toute la logique métier (règles de dés, bornes de valeurs, sérialisation) vit dans `core/` et est testée sans interface.
-* `DiceRoller` reçoit sa source d'aléatoire par injection (interface ou `std::function<int()>` renvoyant 1..10), pour pouvoir tester les cas 1 et 10 de façon déterministe. L'implémentation par défaut utilise `QRandomGenerator::global()->bounded(1, 11)`.
-* Les catalogues (classes, capacités, compétences) sont des données constantes (`constexpr` / `std::array`) définies en un seul endroit.
+* `DiceRoller` reçoit ses sources d'aléatoire par injection (`std::function<int()>` renvoyant 1..10 pour le d10, et une seconde renvoyant 1..6 pour le d6), pour pouvoir tester les cas 1 et 10 de façon déterministe. Les implémentations par défaut utilisent `QRandomGenerator::global()->bounded(1, 11)` et `bounded(1, 7)`.
+* Les catalogues (classes, capacités, compétences, armes) sont des données constantes (`constexpr` / `std::array`) définies en un seul endroit.
 
 ## Données du jeu
 
@@ -185,6 +188,65 @@ Le code est l'abréviation affichée dans les résultats de jets (ex. `4(REF)`).
 
 > **Compétences mères** : Langue, Science, Expert local et Jouer d'un instrument n'ont pas de niveau propre. Elles contiennent une liste de **sous-compétences** nommées (ex. Langue → Japonais), qui utilisent la caractéristique de leur mère. La liste de ces compétences est définie à un seul endroit (`kParentSkillKeys` dans `SkillCatalog.h`). Arts martiaux reste une compétence simple (voir « Hors périmètre »).
 
+### Armes (15)
+
+Le catalogue (`WeaponCatalog`, tableau `kWeapons`) reprend **tous les types d'armes non exotiques du livre de base**. Dans le jeu, les statistiques d'une arme sont celles de son type : le nom affiché est donc le nom du type. L'ordre du catalogue est celui de la liste d'ajout.
+
+**Armes de mêlée** (compétence : Arme de mêlée, caractéristique : DEX)
+
+|Id|Nom affiché|Mains|Dégâts|Attaques/round (CdT)|Dissimulable|
+|-|-|-|-|-|-|
+|`light_melee`|Arme de mêlée légère|1|1d6|2|Oui|
+|`medium_melee`|Arme de mêlée moyenne|1|2d6|2|Non|
+|`heavy_melee`|Arme de mêlée lourde|2|3d6|2|Non|
+|`very_heavy_melee`|Arme de mêlée très lourde|2|4d6|1|Non|
+
+**Armes à distance** (caractéristique : REF)
+
+|Id|Nom affiché|Compétence|Mains|Dégâts|CdT|Dissimulable|Chargeur|Modes alternatifs|Table de portée|
+|-|-|-|-|-|-|-|-|-|-|
+|`medium_pistol`|Pistolet moyen|Arme de poing|1|2d6|2|Oui|12|—|Pistolet|
+|`heavy_pistol`|Pistolet lourd|Arme de poing|1|3d6|2|Oui|8|—|Pistolet|
+|`very_heavy_pistol`|Pistolet très lourd|Arme de poing|1|4d6|1|Non|8|—|Pistolet|
+|`smg`|Pistolet-mitrailleur|Arme de poing|1|2d6|1|Oui|30|Tir automatique (×3), Tir de suppression|PM|
+|`heavy_smg`|Pistolet-mitrailleur lourd|Arme de poing|1|3d6|1|Non|40|Tir automatique (×3), Tir de suppression|PM|
+|`shotgun`|Fusil à pompe|Arme d'épaule|2|5d6|1|Non|4|Cartouche de chevrotine|Fusil à pompe (balle)|
+|`assault_rifle`|Fusil d'assaut|Arme d'épaule|2|5d6|1|Non|25|Tir automatique (×4), Tir de suppression|Fusil d'assaut|
+|`sniper_rifle`|Fusil de précision|Arme d'épaule|2|5d6|1|Non|4|—|Fusil de précision|
+|`bow`|Arc / Arbalète|Archerie|2|4d6|1|Non|— (flèches)|—|Arc|
+|`grenade_launcher`|Lance-grenades|Armes lourdes|2|6d6|1|Non|2|— (zone d'explosion 10 m × 10 m)|Lance-grenades|
+|`rocket_launcher`|Lance-roquettes|Armes lourdes|2|8d6|1|Non|1|— (zone d'explosion 10 m × 10 m)|Lance-roquettes|
+
+> Les libellés français sont à aligner sur l'édition française officielle ; ils sont définis à un seul endroit (catalogue `WeaponCatalog`). Des `static_assert` vérifient que les identifiants sont uniques, que chaque compétence existe dans `kSkills` et que chaque arme à distance a une table de portée.
+
+#### Seuils de difficulté (DV) selon la portée
+
+Tranches de portée (en mètres) : 0–6, 7–12, 13–25, 26–50, 51–100, 101–200, 201–400, 401–800. « — » signifie hors de portée (impossible de toucher).
+
+**Tir normal**
+
+|Table|0–6|7–12|13–25|26–50|51–100|101–200|201–400|401–800|
+|-|-|-|-|-|-|-|-|-|
+|Pistolet|13|15|20|25|30|30|—|—|
+|PM|15|13|15|20|25|25|30|—|
+|Fusil à pompe (balle)|13|15|20|25|30|35|—|—|
+|Fusil d'assaut|17|16|15|13|15|20|25|30|
+|Fusil de précision|30|25|25|20|15|16|17|20|
+|Arc|15|13|15|17|20|22|—|—|
+|Lance-grenades|16|15|15|17|20|22|25|—|
+|Lance-roquettes|17|16|15|15|20|20|25|30|
+
+**Tir automatique**
+
+|Table|0–6|7–12|13–25|26–50|51–100|au-delà|
+|-|-|-|-|-|-|-|
+|PM / PM lourd|20|17|20|25|30|—|
+|Fusil d'assaut|22|20|17|20|25|—|
+
+**Cartouche de chevrotine** : DV 13, uniquement dans la tranche 0–6 m.
+
+**Règle de réussite** : une attaque à distance touche une tranche de portée si le **total est strictement supérieur** au DV de cette tranche (en cas d'égalité, le défenseur l'emporte, donc l'attaque échoue).
+
 ## Modèle de données
 
 `Character` :
@@ -198,8 +260,13 @@ Le code est l'abréviation affichée dans les résultats de jets (ex. `4(REF)`).
   * les deux valeurs sont indépendantes, sans contrainte entre elles (l'actuelle peut dépasser l'initiale).
 * `skills` : un niveau 0–10 par compétence simple du catalogue. Une compétence mère n'a pas de niveau : `skill()` renvoie 0 et `setSkill()` ne fait rien.
 * `subSkills` : pour chaque compétence mère, une liste ordonnée de `SubSkill { name: QString, level: int 0–10 }`. Les noms ne sont ni obligatoires ni uniques. Les opérations sont `addSubSkill`, `setSubSkillName`, `setSubSkillLevel` et `removeSubSkill` ; elles ne font rien sur une compétence simple ou une position invalide.
+* `weapons` : liste ordonnée (ordre d'ajout) de `WeaponInstance { typeId: QString, ammo: int }` :
+  * `typeId` est l'identifiant du catalogue (ex. `heavy_pistol`). Toutes les autres statistiques sont lues dans le catalogue ; elles ne sont pas copiées dans le personnage ;
+  * `ammo` : munitions actuelles, bornées à \[0, taille du chargeur] ; toujours 0 pour les armes de mêlée et l'arc / arbalète (pas de chargeur) ;
+  * on peut posséder plusieurs exemplaires de la même arme, chacun avec son propre compteur ;
+  * opérations : `addWeapon(typeId)` (chargeur plein ; renvoie -1 pour un type inconnu), `removeWeapon`, `setWeaponAmmo` (bornée), `reloadWeapon` (chargeur plein) et `consumeAmmo(pos, n)`, qui renvoie `false` sans rien retirer s'il n'y a pas assez de munitions (une arme sans chargeur réussit toujours sans rien consommer). Elles ne font rien sur une position invalide.
 
-Toutes les valeurs sont bornées à \[0, 10] par le modèle lui-même (un setter hors bornes est ramené dans l'intervalle), pas seulement par l'interface. Valeur par défaut d'un nouveau personnage : 0 partout (y compris les valeurs initiales de LUCK et EMP), aucune sous-compétence, nom fourni.
+Toutes les valeurs sont bornées à \[0, 10] par le modèle lui-même (un setter hors bornes est ramené dans l'intervalle), pas seulement par l'interface. Valeur par défaut d'un nouveau personnage : 0 partout (y compris les valeurs initiales de LUCK et EMP), aucune sous-compétence, aucune arme, nom fourni.
 
 ### Persistance
 
@@ -209,7 +276,7 @@ Toutes les valeurs sont bornées à \[0, 10] par le modèle lui-même (un setter
 
 ```json
 {
-  "version": 2,
+  "version": 3,
   "id": "3f2a…",
   "name": "Johnny",
   "role": "rockerboy",
@@ -224,7 +291,12 @@ Toutes les valeurs sont bornées à \[0, 10] par le modèle lui-même (un setter
     "science":         [ { "name": "Chimie", "level": 1 } ],
     "local_expert":    [ { "name": "Watson", "level": 4 } ],
     "play_instrument": []
-  }
+  },
+  "weapons": [
+    { "type": "heavy_pistol", "ammo": 6 },
+    { "type": "assault_rifle", "ammo": 25 },
+    { "type": "medium_melee" }
+  ]
 }
 ```
 
@@ -235,8 +307,14 @@ Toutes les valeurs sont bornées à \[0, 10] par le modèle lui-même (un setter
 * **Migration depuis la version 1** (lecture d'un ancien fichier) :
   * une valeur simple de `LUCK` ou `EMP` devient `{ "current": v, "initial": v }` ;
   * une ancienne valeur dans `skills` pour `language`, `science`, `local_expert` ou `play_instrument` devient, si elle est supérieure à 0, une sous-compétence `{ "name": "", "level": v }`. Elle disparaît de `skills` ;
-  * le fichier est réécrit en version 2 à la prochaine sauvegarde.
-* Sauvegarde automatique à chaque modification (et à la fermeture de la fenêtre). Écriture atomique via `QSaveFile`.
+  * le fichier est réécrit dans la version courante à la prochaine sauvegarde.
+* **Armes** (`weapons`, depuis la version 3) :
+  * `ammo` n'est écrit que pour les armes qui ont un chargeur (pas pour la mêlée ni l'arc / arbalète) ;
+  * une arme au `type` inconnu (ou absent) est ignorée au chargement, et retirée à la prochaine sauvegarde ;
+  * un `ammo` absent vaut le chargeur plein ; une valeur hors bornes est ramenée dans \[0, chargeur] ;
+  * le mode de tir sélectionné et l'état de « Viser » ne sont pas sauvegardés.
+* **Migration depuis la version 2** : `weapons` absent → liste vide ; le fichier est réécrit en version 3 à la prochaine sauvegarde.
+* Sauvegarde automatique à chaque modification (et à la fermeture de la fenêtre), y compris après l'ajout ou la suppression d'une arme, une attaque qui consomme des munitions et un rechargement. Écriture atomique via `QSaveFile`.
 
 ## Écrans
 
@@ -268,13 +346,19 @@ Mise en page inspirée de la fiche papier de Cyberpunk RED. Disposition vertical
    | Ligne 2 | WILL   | LUCK   | MOVE   | BODY   | EMP    |
 
    Chaque cellule contient le libellé « Nom (CODE) » puis un `QSpinBox` 0–10, centré verticalement. LUCK et EMP ont deux `QSpinBox` empilés, chacun précédé de son libellé court : « Actuelle » et « Initiale ».
-3. **Compétences** : dans une `QScrollArea` (`widgetResizable`) qui prend toute la hauteur restante. C'est la **seule** zone défilante, et seulement verticalement : barre horizontale `ScrollBarAlwaysOff`, barre verticale `ScrollBarAsNeeded`.
+3. **Compétences et armes** : un `QTabWidget` (`skillsTabs`) qui prend toute la hauteur restante (facteur d'étirement 1), avec deux onglets dans cet ordre :
+   * **« Compétences »** : les compétences (voir plus bas) dans une `QScrollArea` (`widgetResizable`) ;
+   * **« Armes »** : la page des armes (voir « Onglet Armes »), elle aussi dans une `QScrollArea` (`widgetResizable`).
+
+   Ces deux zones sont les **seules** zones défilantes, et seulement verticalement : barre horizontale `ScrollBarAlwaysOff`, barre verticale `ScrollBarAsNeeded`. L'onglet actif à l'ouverture est « Compétences » ; il n'est pas sauvegardé.
 
 #### Taille minimale et redimensionnement
 
 * **Aucune taille n'est codée en dur en pixels** : tout dérive des `sizeHint` / `minimumSizeHint`, des `QFontMetrics` et des métriques du style.
 * **Identité et caractéristiques** sont toujours entièrement visibles, sans texte tronqué ni masqué. Leurs layouts sont en `QLayout::SetMinimumSize`. Les champs (nom, classe, capacité, rang) s'élargissent avec la fenêtre jusqu'à une largeur maximale raisonnable et peuvent rétrécir jusqu'à leur `minimumSizeHint()`, jamais en dessous. La largeur minimale du bouton de capacité correspond au **libellé le plus long** des 10 capacités : changer de classe n'agrandit pas la fenêtre et ne tronque rien.
 * **Zone des compétences** : les 3 colonnes sont toujours entièrement visibles en largeur. La largeur minimale de la `QScrollArea` vaut `minimumSizeHint().width()` du contenu, plus `PM_ScrollBarExtent`, plus le cadre. Elle est recalculée à chaque `LayoutRequest` du contenu (ajout ou suppression d'une sous-compétence, par exemple). La hauteur minimale permet de voir environ 5 lignes de compétences.
+* **Zone des armes** : même règle, avec le contenu de la page « Armes » (recalculée à l'ajout ou à la suppression d'une arme).
+* **Onglets** : la largeur minimale du `QTabWidget` est le maximum de celles de ses deux pages (son `QStackedLayout` tient compte de la page masquée). Changer d'onglet ne redimensionne jamais la fenêtre et ne fait jamais apparaître de défilement horizontal.
 * **Fenêtre** : sa taille minimale découle des layouts (`SetMinimumSize`). Un `resize()` plus petit est refusé. À l'ouverture, elle prend sa taille minimale, agrandie si possible pour montrer toutes les compétences sans défilement, dans la limite de `availableGeometry()` de l'écran.
 
 #### Compétences : trois colonnes à remplissage indépendant
@@ -296,16 +380,48 @@ Mise en page inspirée de la fiche papier de Cyberpunk RED. Disposition vertical
   * Le nom est enregistré sur `editingFinished` (perte de focus ou Entrée), puis la sauvegarde automatique se déclenche.
   * **Clic sur « − »** : si la sous-compétence a un nom non vide ou un niveau supérieur à 0, une confirmation est demandée : « Supprimer la sous-compétence Langue (Japonais) ? » (`QMessageBox::question`, Oui / Non, Non par défaut ; la fonction de confirmation est injectable via `setConfirmHandler` pour les tests). Une sous-compétence vide est supprimée sans confirmation. Après suppression, les autres sous-compétences gardent leur ordre, la sauvegarde se déclenche et la largeur minimale de la zone est recalculée.
 
+#### Onglet Armes
+
+**Barre d'ajout** (en haut de page) :
+
+* Une `QComboBox` (`weaponTypeCombo`) liste toutes les armes du catalogue, **groupées par catégorie** : « Mêlée » (légère, moyenne, lourde, très lourde), puis « Distance » (dans l'ordre du catalogue). Les titres de catégorie sont des éléments **non sélectionnables** (désactivés, en gras, dans le `QStandardItemModel` de la liste) ; la navigation au clavier les saute. Le premier élément sélectionnable est choisi par défaut.
+* Un bouton **« + »** juste à côté ajoute au personnage l'arme sélectionnée, avec un **chargeur plein** pour une arme à distance.
+
+**Table des armes** : sous la barre d'ajout, deux `QGroupBox`, **« Armes de mêlée »** puis **« Armes à distance »**. Chacune contient une ligne d'en-tête (titres des colonnes) puis une ligne par arme, dans l'ordre d'ajout ; les colonnes sont alignées (`QGridLayout`). Une section vide affiche « Aucune arme » en gris (rôle `PlaceholderText`).
+
+Les champs non éditables sont des `QLineEdit` en `readOnly` avec `Qt::NoFocus` : ils ne prennent jamais le focus clavier. L'infobulle du nom de l'arme indique sa compétence, sa table de portée et ses modes alternatifs.
+
+* **Ligne d'une arme de mêlée**, de gauche à droite : Nom, Mains, Dégâts (ex. « 2d6 »), Attaques/round, Dissimulable (« Oui » / « Non »), case à cocher **« Viser »**, bouton **« Attaquer »**, bouton **« Dégâts »**, bouton **« − »**.
+* **Ligne d'une arme à distance**, de gauche à droite : Nom, Mains, Dégâts, Attaques/round, Dissimulable, Munitions actuelles, Munitions max, bouton **« Recharger »**, **Mode** (`QComboBox` avec « Normal » puis les modes alternatifs de l'arme ; seulement si l'arme en a au moins un, sinon la cellule reste vide), « Viser », « Attaquer », « Dégâts », « − ».
+* Pour l'arc / arbalète, les deux champs de munitions affichent « — » et la cellule « Recharger » est vide.
+
+**Suppression (« − »)** : une confirmation est toujours demandée : « Supprimer l'arme Pistolet lourd ? » (`QMessageBox::question`, Oui / Non, Non par défaut ; même fonction de confirmation injectable que pour les sous-compétences, `setConfirmHandler`). Après suppression, la ligne disparaît, les autres armes gardent leur ordre et la sauvegarde se déclenche.
+
+**Munitions et « Recharger »** :
+
+* Le compteur de munitions n'est modifiable que par les attaques et par « Recharger ».
+* « Recharger » remet les munitions au maximum du chargeur ; il est désactivé quand le chargeur est déjà plein.
+* Coût d'une attaque : 1 munition en mode Normal et en Cartouche de chevrotine ; 10 en Tir automatique et en Tir de suppression. L'arc / arbalète ne consomme rien.
+* S'il n'y a pas assez de munitions pour le mode choisi, « Attaquer » est désactivé, avec l'infobulle « Munitions insuffisantes — rechargez ».
+* Les munitions sont décomptées au clic sur « Attaquer », avant l'affichage du résultat ; le compteur se met à jour aussitôt.
+
+**Mode, Viser, Dégâts** :
+
+* « Viser » est désactivé (et décoché) en Tir automatique, Tir de suppression et Cartouche de chevrotine.
+* En Tir de suppression, « Dégâts » est désactivé, avec l'infobulle « Le tir de suppression n'inflige pas de dégâts ».
+* « Dégâts » ne consomme pas de munitions et ne dépend pas d'une attaque précédente.
+* Le mode et l'état de « Viser » de chaque ligne ne sont pas sauvegardés (Normal et décoché à l'ouverture). Ils sont conservés quand une autre arme est ajoutée ou supprimée.
+
 #### Molette de la souris
 
-* La molette ne modifie **jamais** la valeur d'un `QSpinBox` (caractéristiques, rang, niveaux de compétence et de sous-compétence), ni la classe dans la `QComboBox`, que le champ ait le focus ou non.
-* La mise en œuvre est un seul filtre d'événements réutilisable, `WheelGuard`. Il est installé sur chaque `QSpinBox` à sa création (y compris pour les sous-compétences ajoutées) et sur la `QComboBox`, qui passent en `Qt::StrongFocus`. Il intercepte `QEvent::Wheel` et l'envoie au viewport de la `QScrollArea` parente s'il y en a une : la liste des compétences défile normalement au-dessus d'un `QSpinBox`. Dans les blocs fixes, l'événement est ignoré.
+* La molette ne modifie **jamais** la valeur d'un `QSpinBox` (caractéristiques, rang, niveaux de compétence et de sous-compétence), ni la sélection d'une `QComboBox` (classe, liste d'ajout d'arme, mode de tir), que le champ ait le focus ou non.
+* La mise en œuvre est un seul filtre d'événements réutilisable, `WheelGuard`. Il est installé sur chaque `QSpinBox` et chaque `QComboBox` à leur création (y compris pour les sous-compétences et les armes ajoutées), qui passent en `Qt::StrongFocus`. Il intercepte `QEvent::Wheel` et l'envoie au viewport de la `QScrollArea` parente s'il y en a une : la liste des compétences ou des armes défile normalement au-dessus d'un champ. Dans les blocs fixes, l'événement est ignoré.
 * Le clavier (flèches, saisie) et les flèches des `QSpinBox` restent actifs.
 
 #### Perte de focus au clic dans le vide
 
 * Un clic dans un espace vide de la fiche (fond, marges, titres de section, libellés) retire le focus du `QLineEdit` actif (nom du personnage ou d'une sous-compétence). Cela déclenche les mêmes traitements qu'un `editingFinished` : validation du renommage, enregistrement du nom de la sous-compétence.
-* La mise en œuvre passe par le widget central et le contenu de la `QScrollArea`, qui sont en `Qt::ClickFocus`. Les `QLabel` ne prennent jamais le focus. Les boutons et les `QSpinBox` fonctionnent normalement.
+* La mise en œuvre passe par le widget central et le contenu des deux `QScrollArea`, qui sont en `Qt::ClickFocus`. Les `QLabel` ne prennent jamais le focus. Les boutons et les `QSpinBox` fonctionnent normalement.
 
 ## Jets de dés
 
@@ -366,9 +482,82 @@ Total = 1d10 (avec critiques) + REF.
 Format : `Initiative : 9(1d10) + 4(REF) = 13`
 (mêmes variantes en cas de 10 ou de 1)
 
+### Jets d'armes
+
+Tous les jets de 1d10 suivent la règle commune des critiques ; les critiques apparaissent comme pour les compétences (`10(1d10) + 4(1d10) + …`, `1(1d10) - 7(1d10) + …`). La caractéristique et le niveau de compétence sont lus dans le personnage au moment du clic. Tout le calcul est dans `WeaponAttack` et tout le texte dans `RollFormatter::weaponAttack` / `weaponDamage`. Le titre de la pop-up est « Attaque » ou « Dégâts ».
+
+Les lignes suivant la ligne de résultat sont des lignes de détail (`RollText::details`), dans l'ordre indiqué.
+
+#### Viser
+
+Si « Viser » est coché (mode Normal uniquement), le total reçoit **−8**, affiché `- 8(Visée)` à la fin du détail, et la ligne « Tir visé : une seule attaque ce tour (tête, objet tenu ou jambe). » est ajoutée.
+
+#### Attaque de mêlée
+
+Total = 1d10 + DEX + niveau en Arme de mêlée [− 8 si Viser].
+
+```
+Attaque avec Arme de mêlée moyenne : 6(1d10) + 5(DEX) + 3(Arme de mêlée) = 14
+Le défenseur oppose DEX + Esquive + 1d10 (l'attaque touche si 14 est strictement supérieur).
+```
+Avec Viser : `Attaque avec Arme de mêlée moyenne : 6(1d10) + 5(DEX) + 3(Arme de mêlée) - 8(Visée) = 6`, puis la ligne du défenseur, puis la ligne « Tir visé ».
+
+#### Attaque à distance
+
+**Mode Normal** : total = 1d10 + REF + niveau dans la compétence de l'arme [− 8 si Viser]. Les tranches viennent de la table de portée de l'arme.
+```
+Attaque avec Fusil d'assaut : 7(1d10) + 6(REF) + 3(Arme d'épaule) = 16
+Portées touchées : 13–25 m (DV 15), 26–50 m (DV 13), 51–100 m (DV 15)
+Portées manquées : 0–6 m (DV 17), 7–12 m (DV 16), 101–200 m (DV 20), 201–400 m (DV 25), 401–800 m (DV 30)
+Un défenseur avec REF 8 ou plus peut esquiver (DEX + Esquive + 1d10) au lieu du DV.
+```
+* Les tranches sont dans l'ordre croissant de distance ; elles peuvent ne pas être contiguës (tables du fusil d'assaut, du fusil de précision).
+* Les tranches hors de portée ne sont listées nulle part. Si la table en contient, on ajoute `Hors de portée au-delà de 200 m.`, avec la borne haute de la dernière tranche à portée (200 m pour un pistolet).
+* Aucune tranche touchée : `Portées touchées : aucune` (de même `Portées manquées : aucune`).
+* Lance-grenades et lance-roquettes : ligne « Explosion : zone de 10 m × 10 m autour du point d'impact. ».
+* Ordre des lignes : touchées, manquées, hors de portée, explosion, tir visé, puis le rappel d'esquive en dernier.
+
+**Mode Tir automatique** (PM, PM lourd, fusil d'assaut) : total = 1d10 + REF + niveau en **Tir automatique**. Pas de visée, pas de rappel d'esquive. Le multiplicateur de chaque tranche touchée vaut `min(total − DV, plafond)` (×3 pour les PM, ×4 pour le fusil d'assaut).
+```
+Tir automatique avec Pistolet-mitrailleur : 8(1d10) + 6(REF) + 4(Tir automatique) = 18
+Portées touchées : 7–12 m (DV 17, multiplicateur ×1)
+Portées manquées : 0–6 m (DV 20), 13–25 m (DV 20), 26–50 m (DV 25), 51–100 m (DV 30)
+Hors de portée au-delà de 100 m.
+```
+
+**Mode Tir de suppression** (mêmes armes) : total = 1d10 + REF + niveau en Tir automatique. Pas de visée, pas de dégâts.
+```
+Tir de suppression avec Fusil d'assaut : 5(1d10) + 6(REF) + 4(Tir automatique) = 15
+Chaque cible à pied, à découvert, à 25 m ou moins et en ligne de vue fait WILL + Concentration + 1d10 contre 15.
+En cas d'échec, elle doit utiliser sa prochaine action de mouvement pour se mettre à couvert.
+```
+(La caractéristique est affichée avec son code, `WILL`, comme partout dans l'application.)
+
+**Mode Cartouche de chevrotine** (fusil à pompe) : total = 1d10 + REF + niveau en Arme d'épaule. Pas de visée.
+```
+Cartouche de chevrotine avec Fusil à pompe : 6(1d10) + 5(REF) + 4(Arme d'épaule) = 15
+Touche (DV 13) : toutes les cibles visibles à 6 m ou moins devant vous subissent 3d6 (un seul jet pour toutes).
+```
+Si le total est inférieur ou égal à 13 : `Manqué (DV 13).`
+
+#### Dégâts
+
+`DiceRoller::rollD6(count)` renvoie la liste des dés. Le bouton « Dégâts » lance les dés du mode sélectionné et affiche chaque dé :
+
+* **Mode Normal** (mêlée et distance) : `Nd6` de l'arme. `Dégâts de Pistolet lourd : 4 + 6 + 2 (3d6) = 12`
+* **Tir automatique** : `2d6`, puis le résultat pour chaque multiplicateur jusqu'au plafond :
+  ```
+  Dégâts de Fusil d'assaut (tir automatique) : 3 + 5 (2d6) = 8
+  ×1 = 8, ×2 = 16, ×3 = 24, ×4 = 32 (utilisez le multiplicateur indiqué par l'attaque)
+  ```
+* **Cartouche de chevrotine** : `3d6`, même format que le mode Normal : `Dégâts de Fusil à pompe (cartouche de chevrotine) : 1 + 2 + 3 (3d6) = 6`
+* **Tir de suppression** : pas de dégâts (bouton désactivé).
+* **Blessure critique** : si au moins **deux dés** font 6 (y compris 6 + 6 en tir automatique), ligne « Blessure critique ! +5 dégâts bonus (appliqués directement aux PV, sans tenir compte de l'armure). »
+* **Armes de mêlée** : dernière ligne « Les armes de mêlée ignorent la moitié de la protection (SP) de l'armure. »
+
 ### Affichage
 
-* Chaque jet ouvre une pop-up modale (`QMessageBox::information` ou `RollResultDialog`) avec en titre le type de jet et, en corps, la ligne détaillée ci-dessus. Le total est mis en évidence (gras).
+* Chaque jet ouvre une pop-up modale (`QMessageBox::information`) avec en titre le type de jet et, en corps, la ligne détaillée ci-dessus, suivie des éventuelles lignes de détail (séparées par `<br>`). Le total est mis en évidence (gras). La fonction d'affichage est injectable (`setRollHandler`) pour les tests.
 * Les chaînes de résultat sont produites uniquement par `RollFormatter` (testable sans UI).
 
 ## Tests attendus (Qt Test)
@@ -380,8 +569,16 @@ Format : `Initiative : 9(1d10) + 4(REF) = 13`
   * 1 puis 5 → valeur -4 ;
   * 10 puis 10 → valeur 20, pas de troisième jet ;
   * 1 puis 1 → valeur 0, pas de troisième jet ;
-  * la source par défaut ne renvoie que des valeurs entre 1 et 10 (échantillon de 10 000 tirages).
-* **Formatage** : les formats compétence, sous-compétence (`Langue (Japonais)` et `Langue (sans nom)`), capacité de rôle et initiative, chacun dans les trois cas (normal, 10, 1), produisent exactement les chaînes de la section « Jets de dés ». Un jet de sous-compétence utilise la caractéristique de la mère.
+  * la source par défaut ne renvoie que des valeurs entre 1 et 10 (échantillon de 10 000 tirages) ;
+  * `rollD6` renvoie les dés de la source injectée, et la source par défaut reste entre 1 et 6.
+* **Formatage** : les formats compétence, sous-compétence (`Langue (Japonais)` et `Langue (sans nom)`), capacité de rôle et initiative, chacun dans les trois cas (normal, 10, 1), produisent exactement les chaînes de la section « Jets de dés ». Un jet de sous-compétence utilise la caractéristique de la mère. Chaque format d'arme (mêlée avec et sans visée et critiques, distance normale, hors de portée, aucune portée touchée, explosion, tir automatique, tir de suppression, cartouche touchée et manquée, dégâts normaux, en tir automatique et en cartouche, blessure critique) produit exactement la chaîne attendue.
+* **Armes** (`tst_weapons`) :
+  * catalogue : 4 armes de mêlée et 11 armes à distance ; compétence, caractéristique et table de portée valides ; tables conformes à « Seuils de difficulté » ;
+  * tranches : total 16 au fusil d'assaut → 13–25, 26–50, 51–100 ; total égal au DV → manqué ; tranches « — » exclues et limite « au-delà de » correcte ; aucune tranche touchée ;
+  * tir automatique : multiplicateur `min(total − DV, plafond)`, plafonds ×3 et ×4, coût de 10, refus avec moins de 10 munitions ;
+  * visée impossible hors du mode Normal ;
+  * munitions : −1 par tir, Recharger remet au maximum, attaque impossible à 0, l'arc ne consomme rien, exemplaires indépendants ;
+  * blessure critique avec deux 6 ou plus, absente avec un seul.
 * **Personnage** :
   * bornes 0–10 appliquées ;
   * changement de classe → capacité de rôle mise à jour ;
@@ -401,15 +598,22 @@ Format : `Initiative : 9(1d10) + 4(REF) = 13`
   * nom en double refusé ;
   * fichier avec clés inconnues ou valeurs hors bornes chargé proprement, sous-compétences mal formées comprises ;
   * renommage sans changement de fichier ;
-  * migration d'un fichier v1 (LUCK/EMP, anciennes valeurs des compétences mères).
+  * migration d'un fichier v1 (LUCK/EMP, anciennes valeurs des compétences mères) ;
+  * aller-retour v3 des armes (munitions, plusieurs exemplaires, pas d'`ammo` sans chargeur) ; migration v2 (aucune arme) ; type inconnu ignoré ; `ammo` absent = plein ; `ammo` hors bornes ramené dans les bornes.
 * **Interface** (`tst_sheet`, `QTest` sur la fenêtre, plateforme `offscreen`) :
-  * ordre identité / caractéristiques / compétences et grille 2 × 5 ;
+  * ordre identité / caractéristiques / onglets (« Compétences » puis « Armes », « Compétences » actif) et grille 2 × 5 ;
   * un `QWheelEvent` sur un `QSpinBox` ou sur la `QComboBox` ne change pas leur valeur ;
   * un clic sur le fond ou sur un libellé retire le focus du nom ;
   * « + » ajoute une ligne en retrait sous la bonne mère, avec les contrôles dans l'ordre nom, « − », niveau, jet ;
   * « − » supprime sans confirmation une sous-compétence vide, et demande confirmation (via `setConfirmHandler`) pour une sous-compétence renseignée ;
   * à la taille minimale, les 3 colonnes tiennent dans le viewport sans barre horizontale, et chaque `QLabel`, `QPushButton` et `QComboBox` de l'identité et des caractéristiques est entièrement visible et au moins à sa `minimumSizeHint()` ;
-  * la fenêtre refuse un `resize()` plus petit que sa taille minimale.
+  * la fenêtre refuse un `resize()` plus petit que sa taille minimale ;
+  * la liste d'ajout d'arme ne permet pas de sélectionner un titre de catégorie (ni au clavier, ni à la molette) ;
+  * « + » ajoute la bonne arme dans la bonne section, avec un chargeur plein ;
+  * « − » demande confirmation (via `setConfirmHandler`) puis supprime ;
+  * « Recharger » est désactivé quand le chargeur est plein ; 8 tirs vident un pistolet lourd et désactivent « Attaquer » ; la visée ajoute `- 8(Visée)` ;
+  * en tir automatique, « Viser » est désactivé et une attaque consomme 10 munitions ; en tir de suppression, « Dégâts » est désactivé ;
+  * passer d'un onglet à l'autre ne change pas la taille de la fenêtre, et aucune des deux zones n'a de barre horizontale.
 
 ## Critères de réussite de la v1
 
@@ -418,10 +622,16 @@ Format : `Initiative : 9(1d10) + 4(REF) = 13`
 * Chaque bouton de compétence et de sous-compétence, la capacité de rôle et l'initiative affichent un résultat au format exact décrit ci-dessus.
 * En réduisant la fenêtre au maximum, l'identité et les caractéristiques restent lisibles sans texte coupé, les 3 colonnes de compétences restent visibles en largeur, et seule la zone des compétences défile verticalement. La molette ne modifie aucune valeur.
 * On peut ajouter « Japonais » sous Langue, lui donner un niveau, lancer son jet, fermer l'application, le retrouver, puis le supprimer avec « − ». Un personnage enregistré au format v1 s'ouvre sans perte.
+* On peut passer de l'onglet « Compétences » à l'onglet « Armes » et inversement ; l'identité et les caractéristiques restent visibles.
+* On peut ajouter un pistolet lourd, tirer jusqu'à vider son chargeur (8 tirs), constater qu'« Attaquer » se désactive, recharger, puis le supprimer.
+* Une attaque au fusil d'assaut affiche le détail du jet et les portées touchées et manquées, conformes à la table. Cocher « Viser » ajoute `- 8(Visée)` au détail. Le tir automatique consomme 10 munitions et indique un multiplicateur par tranche touchée.
+* Les armes et leurs munitions sont retrouvées après redémarrage ; un personnage au format v2 s'ouvre sans perte.
 
 ## Hors périmètre (v1)
 
-* Points de vie, humanité, armure, armes, cyberware, équipement, eddies.
+* Points de vie, humanité, armure, cyberware, équipement, eddies. Application automatique des dégâts.
+* Armes exotiques, armes des suppléments, variantes nommées (modèles de fabricants). Qualité des armes (médiocre, excellente) et accessoires (lunette, chargeur étendu, etc.). Types de munitions (perforantes, incendiaires, etc.), flèches et leur décompte. Grenades lancées à la main et explosifs. Réordonnancement des armes.
+* Suivi des attaques par round (CdT) et de l'esquive. Arts martiaux et bagarre restent des compétences, pas des armes.
 * Sous-compétences pour Arts martiaux. Réordonnancement des sous-compétences (glisser-déposer, flèches). Langue « Streetslang » gratuite à la création.
 * Contrainte « actuelle ≤ initiale » pour LUCK et EMP, et calcul automatique de l'Empathie à partir de l'Humanité.
 * Redistribution dynamique des colonnes de compétences pendant l'édition.

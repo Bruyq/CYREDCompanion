@@ -4,9 +4,12 @@
 #include "core/CharacterRepository.h"
 #include "core/ColumnSplit.h"
 #include "core/RollFormatter.h"
+#include "core/WeaponAttack.h"
 #include "ui/WheelGuard.h"
 
+#include <QCheckBox>
 #include <QCloseEvent>
+#include <QComboBox>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QGuiApplication>
@@ -16,7 +19,9 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QScreen>
+#include <QScrollArea>
 #include <QSpinBox>
+#include <QStandardItemModel>
 #include <QStatusBar>
 #include <QStyle>
 #include <QToolButton>
@@ -43,6 +48,42 @@ int charsWidth(const QWidget *w, int chars)
 {
     return w->fontMetrics().averageCharWidth() * chars;
 }
+
+const QString kNoAmmo = u"—"_s;
+
+// Read-only field framed like an input, never focused. Its minimum width fits `widest`.
+QLineEdit *makeReadOnlyField(const QString &text, const QString &objectName, const QString &widest,
+                             QWidget *parent)
+{
+    auto *field = new QLineEdit(text, parent);
+    field->setObjectName(objectName);
+    field->setReadOnly(true);
+    field->setFocusPolicy(Qt::NoFocus);
+    const int frame = 2 * field->style()->pixelMetric(QStyle::PM_DefaultFrameWidth, nullptr, field);
+    field->setMinimumWidth(field->fontMetrics().horizontalAdvance(widest) + frame + charsWidth(field, 2));
+    return field;
+}
+
+QString weaponTooltip(std::size_t weaponIndex)
+{
+    const WeaponInfo &info = weaponInfo(weaponIndex);
+    QStringList lines{u"Compétence : %1"_s.arg(skillInfo(weaponSkillIndex(weaponIndex)).nameFr)};
+    if (info.range)
+        lines << u"Table de portée : %1"_s.arg(info.range->nameFr);
+    if (info.category == WeaponCategory::Ranged) {
+        QStringList alt;
+        for (const WeaponMode mode : availableModes(weaponIndex))
+            if (mode != WeaponMode::Normal)
+                alt << weaponModeName(mode).toString();
+        lines << u"Modes alternatifs : %1"_s.arg(alt.isEmpty() ? u"aucun"_s : alt.join(u", "_s));
+    }
+    return lines.join(u'\n');
+}
+
+constexpr std::size_t categorySlot(WeaponCategory c)
+{
+    return c == WeaponCategory::Melee ? 0 : 1;
+}
 } // namespace
 
 CharacterSheetWindow::CharacterSheetWindow(const CharacterRepository &repo, Character character,
@@ -56,9 +97,14 @@ CharacterSheetWindow::CharacterSheetWindow(const CharacterRepository &repo, Char
     ui->setupUi(this);
 
     m_confirm = [this](const QString &question) {
-        return QMessageBox::question(this, u"Supprimer la sous-compétence"_s, question,
+        return QMessageBox::question(this, u"Confirmer la suppression"_s, question,
                                      QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
                == QMessageBox::Yes;
+    };
+    m_showRoll = [this](const RollText &roll) {
+        QMessageBox box(QMessageBox::Information, roll.title, roll.html(), QMessageBox::Ok, this);
+        box.setTextFormat(Qt::RichText);
+        box.exec();
     };
 
     for (const auto &role : kRoles)
@@ -70,6 +116,7 @@ CharacterSheetWindow::CharacterSheetWindow(const CharacterRepository &repo, Char
     setupHeaderSizes();
     buildStats();
     buildSkills();
+    buildWeapons();
 
     connect(ui->nameEdit, &QLineEdit::editingFinished, this, &CharacterSheetWindow::commitName);
     connect(ui->roleCombo, &QComboBox::currentIndexChanged, this, [this](int index) {
@@ -98,6 +145,7 @@ CharacterSheetWindow::~CharacterSheetWindow()
     // Children are destroyed by ~QWidget, after this destructor: a focused line
     // edit would then emit editingFinished into a half-destroyed window.
     ui->skillsContainer->removeEventFilter(this);
+    ui->weaponsContainer->removeEventFilter(this);
     for (QObject *child : findChildren<QObject *>())
         QObject::disconnect(child, nullptr, this, nullptr);
     delete ui;
@@ -302,8 +350,12 @@ void CharacterSheetWindow::buildSkills()
 
 bool CharacterSheetWindow::eventFilter(QObject *watched, QEvent *event)
 {
-    if (watched == ui->skillsContainer && event->type() == QEvent::LayoutRequest)
-        updateSkillsMinimumSize();
+    if (event->type() == QEvent::LayoutRequest) {
+        if (watched == ui->skillsContainer)
+            updateSkillsMinimumSize();
+        else if (watched == ui->weaponsContainer)
+            updateScrollMinimumSize(ui->weaponsScroll);
+    }
     return QMainWindow::eventFilter(watched, event);
 }
 
@@ -404,14 +456,313 @@ void CharacterSheetWindow::removeSubSkillRow(std::size_t parentIndex, QWidget *r
 
 void CharacterSheetWindow::updateSkillsMinimumSize()
 {
-    QScrollArea *scroll = ui->skillsScroll;
+    updateScrollMinimumSize(ui->skillsScroll);
+}
+
+void CharacterSheetWindow::updateScrollMinimumSize(QScrollArea *scroll)
+{
+    // The tab widget takes the largest minimum width of its pages: switching tabs
+    // never resizes the window and both contents fit without horizontal scrolling.
     const int frame = 2 * scroll->frameWidth();
     const int scrollBar = style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, scroll);
-    const int contentWidth = ui->skillsContainer->minimumSizeHint().width();
+    const int contentWidth = scroll->widget()->minimumSizeHint().width();
     scroll->setMinimumWidth(contentWidth + scrollBar + frame);
 
-    const int rowHeight = QSpinBox().sizeHint().height() + ui->skillsLayout->spacing();
+    const int spacing = scroll->widget()->layout() ? scroll->widget()->layout()->spacing() : 0;
+    const int rowHeight = QSpinBox().sizeHint().height() + std::max(0, spacing);
     scroll->setMinimumHeight(kMinVisibleSkillRows * rowHeight + frame);
+}
+
+// ---------------------------------------------------------------------------
+// Weapons tab
+// ---------------------------------------------------------------------------
+
+void CharacterSheetWindow::buildWeapons()
+{
+    QWidget *container = ui->weaponsContainer;
+
+    // Add bar: weapon list grouped by category (titles not selectable), then "+".
+    auto *bar = new QHBoxLayout;
+    m_weaponTypeCombo = new QComboBox(container);
+    m_weaponTypeCombo->setObjectName(u"weaponTypeCombo"_s);
+    m_wheelGuard->protect(m_weaponTypeCombo);
+    auto *model = qobject_cast<QStandardItemModel *>(m_weaponTypeCombo->model());
+    int firstSelectable = -1;
+    for (const WeaponCategory category : {WeaponCategory::Melee, WeaponCategory::Ranged}) {
+        auto *title = new QStandardItem(category == WeaponCategory::Melee ? u"Mêlée"_s : u"Distance"_s);
+        title->setFlags(title->flags() & ~(Qt::ItemIsEnabled | Qt::ItemIsSelectable));
+        QFont font = m_weaponTypeCombo->font();
+        font.setBold(true);
+        title->setFont(font);
+        model->appendRow(title);
+        for (const WeaponInfo &info : kWeapons) {
+            if (info.category != category)
+                continue;
+            m_weaponTypeCombo->addItem(info.nameFr.toString(), info.key.toString());
+            if (firstSelectable < 0)
+                firstSelectable = m_weaponTypeCombo->count() - 1;
+        }
+    }
+    m_weaponTypeCombo->setCurrentIndex(firstSelectable);
+
+    auto *add = new QToolButton(container);
+    add->setObjectName(u"addWeapon"_s);
+    add->setText(u"+"_s);
+    add->setToolTip(u"Ajouter l'arme sélectionnée"_s);
+    bar->addWidget(m_weaponTypeCombo);
+    bar->addWidget(add);
+    bar->addStretch(1);
+    ui->weaponsLayout->addLayout(bar);
+    connect(add, &QToolButton::clicked, this, &CharacterSheetWindow::addSelectedWeapon);
+
+    // One section per category.
+    const std::array<QString, 2> titles{u"Armes de mêlée"_s, u"Armes à distance"_s};
+    const std::array<QString, 2> names{u"meleeWeapons"_s, u"rangedWeapons"_s};
+    for (std::size_t i = 0; i < m_weaponGroups.size(); ++i) {
+        auto *group = new QGroupBox(titles[i], container);
+        group->setObjectName(names[i]);
+        new QVBoxLayout(group);
+        m_weaponGroups[i] = group;
+        ui->weaponsLayout->addWidget(group);
+    }
+    ui->weaponsLayout->addStretch(1);
+
+    m_weaponRows.resize(m_character.weapons().size());
+    rebuildWeaponSections();
+    updateScrollMinimumSize(ui->weaponsScroll);
+    ui->weaponsContainer->installEventFilter(this);
+}
+
+void CharacterSheetWindow::rebuildWeaponSections()
+{
+    for (const WeaponCategory category : {WeaponCategory::Melee, WeaponCategory::Ranged}) {
+        const std::size_t slot = categorySlot(category);
+        QGroupBox *group = m_weaponGroups[slot];
+        if (QWidget *old = m_weaponSections[slot]) {
+            // We may be inside the clicked() of a child of `old`: defer the deletion.
+            group->layout()->removeWidget(old);
+            old->hide();
+            old->deleteLater();
+        }
+        m_weaponSections[slot] = buildWeaponSection(category, group);
+        group->layout()->addWidget(m_weaponSections[slot]);
+        m_weaponSections[slot]->show();
+    }
+    for (qsizetype pos = 0; pos < m_weaponRows.size(); ++pos)
+        refreshWeaponRow(pos);
+}
+
+QWidget *CharacterSheetWindow::buildWeaponSection(WeaponCategory category, QWidget *parent)
+{
+    auto *section = new QWidget(parent);
+    auto *grid = new QGridLayout(section);
+    grid->setContentsMargins(0, 0, 0, 0);
+
+    QList<qsizetype> positions;
+    for (qsizetype pos = 0; pos < m_character.weapons().size(); ++pos)
+        if (weaponInfo(m_character.weaponIndex(pos)).category == category)
+            positions.append(pos);
+
+    if (positions.isEmpty()) {
+        auto *empty = new QLabel(u"Aucune arme"_s, section);
+        empty->setObjectName(u"noWeapon"_s);
+        empty->setForegroundRole(QPalette::PlaceholderText);
+        grid->addWidget(empty, 0, 0);
+        return section;
+    }
+
+    QStringList headers{u"Nom"_s, u"Mains"_s, u"Dégâts"_s, u"Attaques/round"_s, u"Dissimulable"_s};
+    if (category == WeaponCategory::Ranged)
+        headers << u"Munitions"_s << u"Max"_s << QString() << u"Mode"_s;
+    for (qsizetype c = 0; c < headers.size(); ++c)
+        if (!headers[c].isEmpty())
+            grid->addWidget(new QLabel(headers[c], section), 0, static_cast<int>(c));
+    grid->setColumnStretch(0, 1);
+
+    int row = 1;
+    for (const qsizetype pos : positions)
+        addWeaponRow(grid, row++, pos, section);
+    return section;
+}
+
+void CharacterSheetWindow::addWeaponRow(QGridLayout *grid, int row, qsizetype pos, QWidget *parent)
+{
+    const std::size_t w = m_character.weaponIndex(pos);
+    const WeaponInfo &info = weaponInfo(w);
+    WeaponRow &state = m_weaponRows[pos];
+    int col = 0;
+
+    auto *name = makeReadOnlyField(info.nameFr.toString(), u"weaponName"_s, info.nameFr.toString(), parent);
+    name->setToolTip(weaponTooltip(w));
+    grid->addWidget(name, row, col++);
+    const std::array<std::pair<QString, QString>, 4> fixed{{
+        {QString::number(info.hands), u"weaponHands"_s},
+        {u"%1d6"_s.arg(info.damageDice), u"weaponDamage"_s},
+        {QString::number(info.rof), u"weaponRof"_s},
+        {info.concealable ? u"Oui"_s : u"Non"_s, u"weaponConceal"_s},
+    }};
+    for (const auto &[text, objectName] : fixed) {
+        auto *field = makeReadOnlyField(text, objectName, text, parent);
+        field->setAlignment(Qt::AlignCenter);
+        grid->addWidget(field, row, col++);
+    }
+
+    state.ammo = nullptr;
+    state.reload = nullptr;
+    state.modeCombo = nullptr;
+    if (info.category == WeaponCategory::Ranged) {
+        const bool magazine = info.magazine > 0;
+        const QString max = magazine ? QString::number(info.magazine) : kNoAmmo;
+        state.ammo = makeReadOnlyField(max, u"weaponAmmo"_s, max, parent);
+        state.ammo->setAlignment(Qt::AlignCenter);
+        auto *maxField = makeReadOnlyField(max, u"weaponAmmoMax"_s, max, parent);
+        maxField->setAlignment(Qt::AlignCenter);
+        grid->addWidget(state.ammo, row, col++);
+        grid->addWidget(maxField, row, col++);
+
+        if (magazine) {
+            state.reload = new QPushButton(u"Recharger"_s, parent);
+            state.reload->setObjectName(u"weaponReload"_s);
+            state.reload->setToolTip(u"Remettre le chargeur au maximum"_s);
+            grid->addWidget(state.reload, row, col);
+            connect(state.reload, &QPushButton::clicked, this, [this, pos] {
+                m_character.reloadWeapon(pos);
+                refreshWeaponRow(pos);
+                save();
+            });
+        }
+        ++col; // empty cell for the bow, to keep the columns aligned
+
+        const QList<WeaponMode> modes = availableModes(w);
+        if (modes.size() > 1) {
+            state.modeCombo = new QComboBox(parent);
+            state.modeCombo->setObjectName(u"weaponMode"_s);
+            for (const WeaponMode mode : modes)
+                state.modeCombo->addItem(weaponModeName(mode).toString(), static_cast<int>(mode));
+            state.modeCombo->setCurrentIndex(std::max(0, static_cast<int>(modes.indexOf(state.mode))));
+            m_wheelGuard->protect(state.modeCombo);
+            grid->addWidget(state.modeCombo, row, col);
+            connect(state.modeCombo, &QComboBox::currentIndexChanged, this, [this, pos, modes](int index) {
+                if (index < 0 || pos >= m_weaponRows.size())
+                    return;
+                m_weaponRows[pos].mode = modes[index];
+                refreshWeaponRow(pos);
+            });
+        }
+        ++col;
+    }
+
+    state.aim = new QCheckBox(u"Viser"_s, parent);
+    state.aim->setObjectName(u"weaponAim"_s);
+    state.aim->setToolTip(u"Tir visé : -%1 à l'attaque"_s.arg(WeaponAttack::kAimPenalty));
+    state.aim->setChecked(state.aimed);
+    grid->addWidget(state.aim, row, col++);
+    connect(state.aim, &QCheckBox::toggled, this, [this, pos](bool checked) {
+        if (pos < m_weaponRows.size())
+            m_weaponRows[pos].aimed = checked;
+    });
+
+    state.attack = new QPushButton(u"Attaquer"_s, parent);
+    state.attack->setObjectName(u"weaponAttack"_s);
+    grid->addWidget(state.attack, row, col++);
+    connect(state.attack, &QPushButton::clicked, this, [this, pos] { attackWithWeapon(pos); });
+
+    state.damage = new QPushButton(u"Dégâts"_s, parent);
+    state.damage->setObjectName(u"weaponDamageRoll"_s);
+    grid->addWidget(state.damage, row, col++);
+    connect(state.damage, &QPushButton::clicked, this, [this, pos] { rollWeaponDamage(pos); });
+
+    auto *remove = new QToolButton(parent);
+    remove->setObjectName(u"weaponRemove"_s);
+    remove->setText(u"−"_s);
+    remove->setToolTip(u"Supprimer l'arme"_s);
+    grid->addWidget(remove, row, col++);
+    connect(remove, &QToolButton::clicked, this, [this, pos] { removeWeapon(pos); });
+}
+
+void CharacterSheetWindow::refreshWeaponRow(qsizetype pos)
+{
+    if (pos < 0 || pos >= m_weaponRows.size())
+        return;
+    WeaponRow &state = m_weaponRows[pos];
+    const WeaponInfo &info = weaponInfo(m_character.weaponIndex(pos));
+    const int ammo = m_character.weapons().at(pos).ammo;
+
+    if (state.ammo)
+        state.ammo->setText(info.magazine > 0 ? QString::number(ammo) : kNoAmmo);
+    if (state.reload)
+        state.reload->setEnabled(ammo < info.magazine);
+    if (state.attack) {
+        const bool enough = WeaponAttack::hasEnoughAmmo(info, ammo, state.mode);
+        state.attack->setEnabled(enough);
+        state.attack->setToolTip(enough ? u"Lancer l'attaque"_s : u"Munitions insuffisantes — rechargez"_s);
+    }
+    if (state.aim) {
+        const bool canAim = WeaponAttack::canAim(state.mode);
+        if (!canAim)
+            state.aim->setChecked(false); // also clears state.aimed
+        state.aim->setEnabled(canAim);
+    }
+    if (state.damage) {
+        const bool deals = WeaponAttack::dealsDamage(state.mode);
+        state.damage->setEnabled(deals);
+        state.damage->setToolTip(deals ? u"Lancer les dés de dégâts"_s
+                                       : u"Le tir de suppression n'inflige pas de dégâts"_s);
+    }
+}
+
+void CharacterSheetWindow::addSelectedWeapon()
+{
+    if (m_character.addWeapon(m_weaponTypeCombo->currentData().toString()) < 0)
+        return;
+    m_weaponRows.append(WeaponRow{});
+    rebuildWeaponSections();
+    save();
+}
+
+void CharacterSheetWindow::removeWeapon(qsizetype pos)
+{
+    if (pos < 0 || pos >= m_weaponRows.size())
+        return;
+    const WeaponInfo &info = weaponInfo(m_character.weaponIndex(pos));
+    if (!m_confirm || !m_confirm(u"Supprimer l'arme %1 ?"_s.arg(info.nameFr)))
+        return;
+    m_character.removeWeapon(pos);
+    m_weaponRows.removeAt(pos);
+    rebuildWeaponSections();
+    save();
+}
+
+void CharacterSheetWindow::attackWithWeapon(qsizetype pos)
+{
+    if (pos < 0 || pos >= m_weaponRows.size())
+        return;
+    const std::size_t w = m_character.weaponIndex(pos);
+    const WeaponInfo &info = weaponInfo(w);
+    const WeaponMode mode = m_weaponRows[pos].mode;
+    const bool aimed = m_weaponRows[pos].aimed;
+    // Ammunition is spent before the result is shown.
+    const bool spent = m_character.consumeAmmo(pos, WeaponAttack::ammoCost(mode));
+    refreshWeaponRow(pos);
+    if (!spent)
+        return;
+    if (info.magazine > 0)
+        save();
+    const std::size_t skill = WeaponAttack::attackSkillIndex(w, mode);
+    showRoll(RollFormatter::weaponAttack(w, mode, m_character.stat(info.stat), m_character.skill(skill),
+                                         m_roller.roll(), aimed));
+}
+
+void CharacterSheetWindow::rollWeaponDamage(qsizetype pos)
+{
+    if (pos < 0 || pos >= m_weaponRows.size())
+        return;
+    const std::size_t w = m_character.weaponIndex(pos);
+    const WeaponMode mode = m_weaponRows[pos].mode;
+    if (!WeaponAttack::dealsDamage(mode))
+        return;
+    const int count = WeaponAttack::damageDiceCount(weaponInfo(w), mode);
+    showRoll(RollFormatter::weaponDamage(w, mode, m_roller.rollD6(count)));
 }
 
 void CharacterSheetWindow::applyInitialSize()
@@ -466,9 +817,8 @@ void CharacterSheetWindow::save()
 
 void CharacterSheetWindow::showRoll(const RollText &roll)
 {
-    QMessageBox box(QMessageBox::Information, roll.title, roll.html(), QMessageBox::Ok, this);
-    box.setTextFormat(Qt::RichText);
-    box.exec();
+    if (m_showRoll)
+        m_showRoll(roll);
 }
 
 void CharacterSheetWindow::closeEvent(QCloseEvent *event)

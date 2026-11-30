@@ -85,6 +85,50 @@ void Character::removeSubSkill(std::size_t skillIndex, qsizetype pos)
         m_subSkills[skillIndex].removeAt(pos);
 }
 
+qsizetype Character::addWeapon(QStringView typeId)
+{
+    const auto idx = weaponIndexFromKey(typeId);
+    if (!idx)
+        return -1;
+    m_weapons.append(WeaponInstance{typeId.toString(), weaponInfo(*idx).magazine});
+    return m_weapons.size() - 1;
+}
+
+void Character::removeWeapon(qsizetype pos)
+{
+    if (validWeapon(pos))
+        m_weapons.removeAt(pos);
+}
+
+std::size_t Character::weaponIndex(qsizetype pos) const
+{
+    return weaponIndexFromKey(m_weapons.at(pos).typeId).value_or(0);
+}
+
+void Character::setWeaponAmmo(qsizetype pos, int ammo)
+{
+    if (validWeapon(pos))
+        m_weapons[pos].ammo = std::clamp(ammo, 0, weaponInfo(weaponIndex(pos)).magazine);
+}
+
+void Character::reloadWeapon(qsizetype pos)
+{
+    if (validWeapon(pos))
+        m_weapons[pos].ammo = weaponInfo(weaponIndex(pos)).magazine;
+}
+
+bool Character::consumeAmmo(qsizetype pos, int count)
+{
+    if (!validWeapon(pos))
+        return false;
+    if (weaponInfo(weaponIndex(pos)).magazine <= 0)
+        return true;
+    if (m_weapons[pos].ammo < count)
+        return false;
+    m_weapons[pos].ammo -= count;
+    return true;
+}
+
 QJsonObject Character::toJson() const
 {
     QJsonObject stats;
@@ -110,6 +154,14 @@ QJsonObject Character::toJson() const
         }
     }
 
+    QJsonArray weapons;
+    for (const auto &weapon : m_weapons) {
+        QJsonObject w{{u"type"_s, weapon.typeId}};
+        if (weaponInfo(weaponIndexFromKey(weapon.typeId).value_or(0)).magazine > 0)
+            w.insert(u"ammo"_s, weapon.ammo);
+        weapons.append(w);
+    }
+
     QJsonObject obj;
     obj.insert(u"version"_s, kFormatVersion);
     obj.insert(u"id"_s, m_id.toString(QUuid::WithoutBraces));
@@ -119,6 +171,7 @@ QJsonObject Character::toJson() const
     obj.insert(u"stats"_s, stats);
     obj.insert(u"skills"_s, skills);
     obj.insert(u"subSkills"_s, subSkills);
+    obj.insert(u"weapons"_s, weapons);
     return obj;
 }
 
@@ -174,6 +227,17 @@ Character Character::fromJson(const QJsonObject &obj)
             const QJsonObject sub = entry.toObject();
             c.addSubSkill(*idx, sub.value(u"name").toString(), readInt(sub.value(u"level")));
         }
+    }
+
+    // v2: no "weapons" key, the list stays empty. Unknown types are dropped.
+    const QJsonArray weapons = obj.value(u"weapons").toArray();
+    for (const QJsonValue &entry : weapons) {
+        const QJsonObject w = entry.toObject();
+        const qsizetype pos = c.addWeapon(w.value(u"type").toString());
+        if (pos < 0)
+            continue;
+        if (w.contains(u"ammo")) // missing ammo = full magazine
+            c.setWeaponAmmo(pos, readInt(w.value(u"ammo")));
     }
 
     return c;

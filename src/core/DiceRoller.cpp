@@ -8,12 +8,27 @@ namespace cyred {
 
 DiceRoller::DiceRoller()
     : m_source(&DiceRoller::defaultSource)
+    , m_d6Source(&DiceRoller::defaultD6Source)
 {
 }
 
-DiceRoller::DiceRoller(Source source)
-    : m_source(std::move(source))
+DiceRoller::DiceRoller(Source d10Source, Source d6Source)
+    : m_source(std::move(d10Source))
+    , m_d6Source(std::move(d6Source))
 {
+}
+
+int DiceRoller::defaultD6Source()
+{
+    return QRandomGenerator::global()->bounded(1, 7);
+}
+
+QList<int> DiceRoller::rollD6(int count)
+{
+    QList<int> dice;
+    for (int i = 0; i < count; ++i)
+        dice.append(m_d6Source());
+    return dice;
 }
 
 int DiceRoller::defaultSource()

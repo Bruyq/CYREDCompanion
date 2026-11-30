@@ -31,6 +31,8 @@ add_library(cyred_core STATIC
     src/core/DiceRoller.h      src/core/DiceRoller.cpp
     src/core/RollFormatter.h   src/core/RollFormatter.cpp
     src/core/ColumnSplit.h     src/core/ColumnSplit.cpp
+    src/core/WeaponCatalog.h   src/core/WeaponCatalog.cpp
+    src/core/WeaponAttack.h    src/core/WeaponAttack.cpp
 )
 target_include_directories(cyred_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(cyred_core PUBLIC Qt6::Core PRIVATE cyred_warnings)
@@ -90,4 +92,5 @@ cyred_add_test(tst_formatter)
 cyred_add_test(tst_character)
 cyred_add_test(tst_repository)
 cyred_add_test(tst_columns)
+cyred_add_test(tst_weapons)
 cyred_add_widget_test(tst_sheet)

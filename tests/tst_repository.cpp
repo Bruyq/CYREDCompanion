@@ -98,11 +98,11 @@ private slots:
         QVERIFY(c->subSkills(*skillIndexFromKey(u"science")).isEmpty()); // 0 -> no sub-skill
         QCOMPARE(c->subSkills(*skillIndexFromKey(u"play_instrument")), (QList<SubSkill>{{QString(), 4}}));
 
-        // Rewritten as v2 on the next save.
+        // Rewritten in the current format on the next save.
         QVERIFY(m_repo->save(*c));
         QVERIFY(f.open(QIODevice::ReadOnly));
         const QJsonObject obj = QJsonDocument::fromJson(f.readAll()).object();
-        QCOMPARE(obj.value(u"version").toInt(), 2);
+        QCOMPARE(obj.value(u"version").toInt(), 3);
         QVERIFY(!obj.value(u"skills").toObject().contains(u"language"));
         QCOMPARE(obj.value(u"subSkills").toObject().value(u"language").toArray().size(), 1);
         QCOMPARE(obj.value(u"stats").toObject().value(u"LUCK").toObject().value(u"initial").toInt(), 6);
@@ -141,6 +141,71 @@ private slots:
         QCOMPARE(lang[3], (SubSkill{QString(), 0}));
         QVERIFY(c->subSkills(*skillIndexFromKey(u"autofire")).isEmpty());
         QVERIFY(c->subSkills(*skillIndexFromKey(u"science")).isEmpty());
+    }
+
+    void weaponsRoundTrip()
+    {
+        auto c = m_repo->create(u"Armed"_s);
+        QVERIFY(c);
+        const qsizetype pistol = c->addWeapon(u"heavy_pistol");
+        c->addWeapon(u"assault_rifle");
+        c->addWeapon(u"medium_melee");
+        c->addWeapon(u"bow");
+        c->addWeapon(u"heavy_pistol");
+        QVERIFY(c->consumeAmmo(pistol, 2));
+        QVERIFY(m_repo->save(*c));
+
+        const auto loaded = m_repo->load(c->id());
+        QVERIFY(loaded);
+        QCOMPARE(loaded->weapons(), c->weapons());
+        QCOMPARE(loaded->weapons()[0].ammo, 6);
+        QCOMPARE(loaded->weapons()[4].ammo, 8);
+
+        QFile f(m_repo->filePath(c->id()));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QJsonObject obj = QJsonDocument::fromJson(f.readAll()).object();
+        QCOMPARE(obj.value(u"version").toInt(), 3);
+        const QJsonArray weapons = obj.value(u"weapons").toArray();
+        QCOMPARE(weapons.size(), 5);
+        QCOMPARE(weapons[0].toObject(), (QJsonObject{{u"type"_s, u"heavy_pistol"_s}, {u"ammo"_s, 6}}));
+        QCOMPARE(weapons[1].toObject(), (QJsonObject{{u"type"_s, u"assault_rifle"_s}, {u"ammo"_s, 25}}));
+        QCOMPARE(weapons[2].toObject(), (QJsonObject{{u"type"_s, u"medium_melee"_s}}));
+        QCOMPARE(weapons[3].toObject(), (QJsonObject{{u"type"_s, u"bow"_s}}));
+    }
+
+    void weaponsMigrationAndTolerance()
+    {
+        // v2: no weapons.
+        const QUuid v2 = QUuid::createUuid();
+        {
+            QFile f(m_repo->filePath(v2));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(R"({ "version": 2, "name": "Old", "skills": { "handgun": 3 } })");
+        }
+        const auto old = m_repo->load(v2);
+        QVERIFY(old);
+        QVERIFY(old->weapons().isEmpty());
+        QCOMPARE(old->skill(*skillIndexFromKey(u"handgun")), 3);
+
+        // Unknown type dropped, missing ammo = full, out-of-range ammo clamped.
+        const QUuid v3 = QUuid::createUuid();
+        {
+            QFile f(m_repo->filePath(v3));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(R"({ "version": 3, "name": "Messy", "weapons": [
+                { "type": "laser_cannon", "ammo": 3 },
+                { "type": "smg" },
+                { "type": "heavy_pistol", "ammo": 99 },
+                { "type": "medium_pistol", "ammo": -4 },
+                { "type": "light_melee", "ammo": 5 },
+                { "ammo": 2 },
+                "garbage"
+            ] })");
+        }
+        const auto messy = m_repo->load(v3);
+        QVERIFY(messy);
+        QCOMPARE(messy->weapons(), (QList<WeaponInstance>{
+            {u"smg"_s, 30}, {u"heavy_pistol"_s, 8}, {u"medium_pistol"_s, 0}, {u"light_melee"_s, 0}}));
     }
 
     void listSortedByName()
@@ -247,7 +312,7 @@ private slots:
         QFile f(m_repo->filePath(c->id()));
         QVERIFY(f.open(QIODevice::ReadOnly));
         const QJsonObject obj = QJsonDocument::fromJson(f.readAll()).object();
-        QCOMPARE(obj.value(u"version").toInt(), 2);
+        QCOMPARE(obj.value(u"version").toInt(), 3);
         QCOMPARE(obj.value(u"role").toString(), u"rockerboy"_s);
         const QJsonObject stats = obj.value(u"stats").toObject();
         QCOMPARE(stats.size(), 10);
