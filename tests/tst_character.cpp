@@ -169,6 +169,48 @@ private slots:
         QCOMPARE(c.addSubSkill(autofire, u"x"_s, 1), -1);
         QVERIFY(c.subSkills(autofire).isEmpty());
     }
+
+    void inventory()
+    {
+        Character c(u"V"_s);
+        QVERIFY(c.inventory().isEmpty());
+        QCOMPARE(c.addItem(u"Medkit"_s, u"Soigne 2d6"_s), 0);
+        QCOMPARE(c.addItem(u"Lampe"_s), 1);
+        QCOMPARE(c.addItem(u"Corde"_s, u"10 m\nsolide"_s), 2);
+
+        // Out-of-range positions are ignored.
+        c.removeItem(-1);
+        c.removeItem(3);
+        QCOMPARE(c.inventory().size(), 3);
+
+        c.removeItem(1);
+        QCOMPARE(c.inventory(), (QList<InventoryItem>{{u"Medkit"_s, u"Soigne 2d6"_s},
+                                                     {u"Corde"_s, u"10 m\nsolide"_s}}));
+
+        const Character loaded = Character::fromJson(c.toJson());
+        QCOMPARE(loaded.inventory(), c.inventory());
+    }
+
+    void money()
+    {
+        Character c(u"V"_s);
+        QCOMPARE(c.eddies(), 0);
+        QCOMPARE(c.rent(), 0);
+        c.setEddies(12'500);
+        c.setRent(1'000);
+        QCOMPARE(c.eddies(), 12'500);
+        QCOMPARE(c.rent(), 1'000);
+        // No debt: clamped to [0, kMaxMoney].
+        c.setEddies(-5);
+        QCOMPARE(c.eddies(), 0);
+        c.setRent(Character::kMaxMoney + 1);
+        QCOMPARE(c.rent(), Character::kMaxMoney);
+
+        c.setEddies(2'000'000); // above the 1e6 cap of the other values
+        const Character loaded = Character::fromJson(c.toJson());
+        QCOMPARE(loaded.eddies(), 2'000'000);
+        QCOMPARE(loaded.rent(), Character::kMaxMoney);
+    }
 };
 
 QTEST_APPLESS_MAIN(TestCharacter)

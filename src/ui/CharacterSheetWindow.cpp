@@ -5,11 +5,13 @@
 #include "core/ColumnSplit.h"
 #include "core/RollFormatter.h"
 #include "core/WeaponAttack.h"
+#include "ui/InventoryItemDialog.h"
 #include "ui/WheelGuard.h"
 
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QComboBox>
+#include <QFormLayout>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QGuiApplication>
@@ -106,6 +108,12 @@ CharacterSheetWindow::CharacterSheetWindow(const CharacterRepository &repo, Char
         box.setTextFormat(Qt::RichText);
         box.exec();
     };
+    m_editItem = [this]() -> std::optional<InventoryItem> {
+        InventoryItemDialog dialog(this);
+        if (dialog.exec() != QDialog::Accepted)
+            return std::nullopt;
+        return dialog.item();
+    };
 
     for (const auto &role : kRoles)
         ui->roleCombo->addItem(role.nameFr.toString(), static_cast<int>(roleIndex(role.id)));
@@ -117,6 +125,7 @@ CharacterSheetWindow::CharacterSheetWindow(const CharacterRepository &repo, Char
     buildStats();
     buildSkills();
     buildWeapons();
+    buildInventory();
 
     connect(ui->nameEdit, &QLineEdit::editingFinished, this, &CharacterSheetWindow::commitName);
     connect(ui->roleCombo, &QComboBox::currentIndexChanged, this, [this](int index) {
@@ -146,6 +155,7 @@ CharacterSheetWindow::~CharacterSheetWindow()
     // edit would then emit editingFinished into a half-destroyed window.
     ui->skillsContainer->removeEventFilter(this);
     ui->weaponsContainer->removeEventFilter(this);
+    ui->inventoryContainer->removeEventFilter(this);
     for (QObject *child : findChildren<QObject *>())
         QObject::disconnect(child, nullptr, this, nullptr);
     delete ui;
@@ -355,6 +365,8 @@ bool CharacterSheetWindow::eventFilter(QObject *watched, QEvent *event)
             updateSkillsMinimumSize();
         else if (watched == ui->weaponsContainer)
             updateScrollMinimumSize(ui->weaponsScroll);
+        else if (watched == ui->inventoryContainer)
+            updateScrollMinimumSize(ui->inventoryScroll);
     }
     return QMainWindow::eventFilter(watched, event);
 }
@@ -763,6 +775,153 @@ void CharacterSheetWindow::rollWeaponDamage(qsizetype pos)
         return;
     const int count = WeaponAttack::damageDiceCount(weaponInfo(w), mode);
     showRoll(RollFormatter::weaponDamage(w, mode, m_roller.rollD6(count)));
+}
+
+// ---------------------------------------------------------------------------
+// Inventory tab
+// ---------------------------------------------------------------------------
+
+void CharacterSheetWindow::buildInventory()
+{
+    QWidget *container = ui->inventoryContainer;
+
+    auto *bar = new QHBoxLayout;
+    auto *add = new QToolButton(container);
+    add->setObjectName(u"addItem"_s);
+    add->setText(u"+"_s);
+    add->setToolTip(u"Ajouter un objet"_s);
+    bar->addWidget(add);
+    bar->addStretch(1);
+    ui->inventoryLayout->addLayout(bar);
+    connect(add, &QToolButton::clicked, this, &CharacterSheetWindow::addInventoryItem);
+
+    m_inventoryGroup = new QGroupBox(u"Objets"_s, container);
+    m_inventoryGroup->setObjectName(u"inventoryItems"_s);
+    new QVBoxLayout(m_inventoryGroup);
+    ui->inventoryLayout->addWidget(m_inventoryGroup);
+    ui->inventoryLayout->addStretch(1);
+
+    // Money, at the bottom of the page.
+    auto *finances = new QGroupBox(u"Finances"_s, container);
+    finances->setObjectName(u"finances"_s);
+    auto *form = new QFormLayout(finances);
+    form->setFieldGrowthPolicy(QFormLayout::FieldsStayAtSizeHint);
+    const auto makeMoneySpin = [this, finances](int value, const QString &objectName) {
+        auto *spin = new QSpinBox(finances);
+        spin->setObjectName(objectName);
+        spin->setRange(0, Character::kMaxMoney);
+        spin->setSuffix(u" eb"_s);
+        spin->setGroupSeparatorShown(true);
+        spin->setValue(value);
+        m_wheelGuard->protect(spin);
+        return spin;
+    };
+    auto *eddies = makeMoneySpin(m_character.eddies(), u"eddiesSpin"_s);
+    eddies->setToolTip(u"Argent disponible, en eddies"_s);
+    auto *rent = makeMoneySpin(m_character.rent(), u"rentSpin"_s);
+    rent->setToolTip(u"Montant à payer chaque mois"_s);
+    form->addRow(u"Eddies :"_s, eddies);
+    form->addRow(u"Loyer mensuel :"_s, rent);
+    ui->inventoryLayout->addWidget(finances);
+    connect(eddies, &QSpinBox::valueChanged, this, [this](int v) {
+        m_character.setEddies(v);
+        save();
+    });
+    connect(rent, &QSpinBox::valueChanged, this, [this](int v) {
+        m_character.setRent(v);
+        save();
+    });
+
+    rebuildInventorySection();
+    updateScrollMinimumSize(ui->inventoryScroll);
+    ui->inventoryContainer->installEventFilter(this);
+}
+
+void CharacterSheetWindow::rebuildInventorySection()
+{
+    if (QWidget *old = m_inventorySection) {
+        // We may be inside the clicked() of a child of `old`: defer the deletion.
+        m_inventoryGroup->layout()->removeWidget(old);
+        old->hide();
+        old->deleteLater();
+    }
+
+    auto *section = new QWidget(m_inventoryGroup);
+    m_inventorySection = section;
+    auto *grid = new QGridLayout(section);
+    grid->setContentsMargins(0, 0, 0, 0);
+    m_inventoryGroup->layout()->addWidget(section);
+
+    const QList<InventoryItem> &items = m_character.inventory();
+    if (items.isEmpty()) {
+        auto *empty = new QLabel(u"Aucun objet"_s, section);
+        empty->setObjectName(u"noItem"_s);
+        empty->setForegroundRole(QPalette::PlaceholderText);
+        grid->addWidget(empty, 0, 0);
+        section->show();
+        return;
+    }
+
+    grid->addWidget(new QLabel(u"Titre"_s, section), 0, 1);
+    grid->addWidget(new QLabel(u"Description"_s, section), 0, 2);
+    grid->setColumnStretch(2, 1);
+
+    const auto makeCell = [section](const QString &text, const QString &objectName) {
+        auto *label = new QLabel(text, section);
+        label->setObjectName(objectName);
+        label->setTextFormat(Qt::PlainText);
+        label->setWordWrap(true);
+        label->setFrameShape(QFrame::StyledPanel);
+        label->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+        label->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        return label;
+    };
+
+    for (qsizetype pos = 0; pos < items.size(); ++pos) {
+        const int row = static_cast<int>(pos) + 1;
+
+        auto *remove = new QToolButton(section);
+        remove->setObjectName(u"itemRemove"_s);
+        remove->setText(u"−"_s);
+        remove->setToolTip(u"Supprimer l'objet"_s);
+        grid->addWidget(remove, row, 0, Qt::AlignTop);
+        connect(remove, &QToolButton::clicked, this, [this, pos] { removeInventoryItem(pos); });
+
+        // Explicit minimum widths: long texts wrap instead of widening the window.
+        auto *title = makeCell(items[pos].title, u"itemTitle"_s);
+        title->setMinimumWidth(charsWidth(title, 12));
+        title->setMaximumWidth(charsWidth(title, 30));
+        grid->addWidget(title, row, 1);
+
+        auto *description = makeCell(items[pos].description, u"itemDescription"_s);
+        description->setMinimumWidth(charsWidth(description, 20));
+        grid->addWidget(description, row, 2);
+    }
+    section->show();
+}
+
+void CharacterSheetWindow::addInventoryItem()
+{
+    if (!m_editItem)
+        return;
+    const std::optional<InventoryItem> item = m_editItem();
+    if (!item)
+        return;
+    m_character.addItem(item->title, item->description);
+    rebuildInventorySection();
+    save();
+}
+
+void CharacterSheetWindow::removeInventoryItem(qsizetype pos)
+{
+    if (pos < 0 || pos >= m_character.inventory().size())
+        return;
+    const QString title = m_character.inventory().at(pos).title;
+    if (!m_confirm || !m_confirm(u"Supprimer l'objet %1 ?"_s.arg(title)))
+        return;
+    m_character.removeItem(pos);
+    rebuildInventorySection();
+    save();
 }
 
 void CharacterSheetWindow::applyInitialSize()

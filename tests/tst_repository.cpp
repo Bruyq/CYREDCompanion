@@ -102,7 +102,7 @@ private slots:
         QVERIFY(m_repo->save(*c));
         QVERIFY(f.open(QIODevice::ReadOnly));
         const QJsonObject obj = QJsonDocument::fromJson(f.readAll()).object();
-        QCOMPARE(obj.value(u"version").toInt(), 3);
+        QCOMPARE(obj.value(u"version").toInt(), 4);
         QVERIFY(!obj.value(u"skills").toObject().contains(u"language"));
         QCOMPARE(obj.value(u"subSkills").toObject().value(u"language").toArray().size(), 1);
         QCOMPARE(obj.value(u"stats").toObject().value(u"LUCK").toObject().value(u"initial").toInt(), 6);
@@ -149,7 +149,7 @@ private slots:
         QVERIFY(c);
         const qsizetype pistol = c->addWeapon(u"heavy_pistol");
         c->addWeapon(u"assault_rifle");
-        c->addWeapon(u"medium_melee");
+        c->addWeapon(u"medium_melee_rod1");
         c->addWeapon(u"bow");
         c->addWeapon(u"heavy_pistol");
         QVERIFY(c->consumeAmmo(pistol, 2));
@@ -164,12 +164,12 @@ private slots:
         QFile f(m_repo->filePath(c->id()));
         QVERIFY(f.open(QIODevice::ReadOnly));
         const QJsonObject obj = QJsonDocument::fromJson(f.readAll()).object();
-        QCOMPARE(obj.value(u"version").toInt(), 3);
+        QCOMPARE(obj.value(u"version").toInt(), 4);
         const QJsonArray weapons = obj.value(u"weapons").toArray();
         QCOMPARE(weapons.size(), 5);
         QCOMPARE(weapons[0].toObject(), (QJsonObject{{u"type"_s, u"heavy_pistol"_s}, {u"ammo"_s, 6}}));
         QCOMPARE(weapons[1].toObject(), (QJsonObject{{u"type"_s, u"assault_rifle"_s}, {u"ammo"_s, 25}}));
-        QCOMPARE(weapons[2].toObject(), (QJsonObject{{u"type"_s, u"medium_melee"_s}}));
+        QCOMPARE(weapons[2].toObject(), (QJsonObject{{u"type"_s, u"medium_melee_rod1"_s}}));
         QCOMPARE(weapons[3].toObject(), (QJsonObject{{u"type"_s, u"bow"_s}}));
     }
 
@@ -197,7 +197,7 @@ private slots:
                 { "type": "smg" },
                 { "type": "heavy_pistol", "ammo": 99 },
                 { "type": "medium_pistol", "ammo": -4 },
-                { "type": "light_melee", "ammo": 5 },
+                { "type": "light_melee_cut", "ammo": 5 },
                 { "ammo": 2 },
                 "garbage"
             ] })");
@@ -205,7 +205,7 @@ private slots:
         const auto messy = m_repo->load(v3);
         QVERIFY(messy);
         QCOMPARE(messy->weapons(), (QList<WeaponInstance>{
-            {u"smg"_s, 30}, {u"heavy_pistol"_s, 8}, {u"medium_pistol"_s, 0}, {u"light_melee"_s, 0}}));
+            {u"smg"_s, 30}, {u"heavy_pistol"_s, 8}, {u"medium_pistol"_s, 0}, {u"light_melee_cut"_s, 0}}));
     }
 
     void listSortedByName()
@@ -312,7 +312,7 @@ private slots:
         QFile f(m_repo->filePath(c->id()));
         QVERIFY(f.open(QIODevice::ReadOnly));
         const QJsonObject obj = QJsonDocument::fromJson(f.readAll()).object();
-        QCOMPARE(obj.value(u"version").toInt(), 3);
+        QCOMPARE(obj.value(u"version").toInt(), 4);
         QCOMPARE(obj.value(u"role").toString(), u"rockerboy"_s);
         const QJsonObject stats = obj.value(u"stats").toObject();
         QCOMPARE(stats.size(), 10);
@@ -331,6 +331,102 @@ private slots:
         QCOMPARE(science[0].toObject().value(u"name").toString(), u"Chimie"_s);
         QCOMPARE(science[0].toObject().value(u"level").toInt(), 1);
         QVERIFY(subSkills.value(u"play_instrument").toArray().isEmpty());
+
+        // Inventory always written, empty list included.
+        QVERIFY(obj.value(u"inventory").isArray());
+        QVERIFY(obj.value(u"inventory").toArray().isEmpty());
+    }
+
+    void inventoryRoundTripAndTolerance()
+    {
+        auto c = m_repo->create(u"Johnny"_s);
+        QVERIFY(c);
+        c->addItem(u"Medkit"_s, u"Soigne 2d6"_s);
+        c->addItem(u"Lampe"_s);
+        QVERIFY(m_repo->save(*c));
+        const auto loaded = m_repo->load(c->id());
+        QVERIFY(loaded);
+        QCOMPARE(loaded->inventory(), c->inventory());
+        {
+            QFile f(m_repo->filePath(c->id()));
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QJsonArray inventory = QJsonDocument::fromJson(f.readAll()).object().value(u"inventory").toArray();
+            QCOMPARE(inventory.size(), 2);
+            QCOMPARE(inventory[0].toObject(),
+                     (QJsonObject{{u"title"_s, u"Medkit"_s}, {u"description"_s, u"Soigne 2d6"_s}}));
+        }
+
+        // v3: no inventory.
+        const QUuid v3 = QUuid::createUuid();
+        {
+            QFile f(m_repo->filePath(v3));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(R"({ "version": 3, "name": "Old", "weapons": [ { "type": "smg" } ] })");
+        }
+        const auto old = m_repo->load(v3);
+        QVERIFY(old);
+        QVERIFY(old->inventory().isEmpty());
+        QCOMPARE(old->weapons().size(), 1);
+
+        // Missing fields = "", non-object entries dropped.
+        const QUuid v4 = QUuid::createUuid();
+        {
+            QFile f(m_repo->filePath(v4));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(R"({ "version": 4, "name": "Messy", "inventory": [
+                { "title": "Clé" },
+                { "description": "Sans titre" },
+                "garbage",
+                42
+            ] })");
+        }
+        const auto messy = m_repo->load(v4);
+        QVERIFY(messy);
+        QCOMPARE(messy->inventory(), (QList<InventoryItem>{{u"Clé"_s, QString()},
+                                                          {QString(), u"Sans titre"_s}}));
+        QCOMPARE(messy->eddies(), 0); // missing = 0
+        QCOMPARE(messy->rent(), 0);
+    }
+
+    void moneyRoundTripAndTolerance()
+    {
+        auto c = m_repo->create(u"Johnny"_s);
+        QVERIFY(c);
+        c->setEddies(4'250);
+        c->setRent(800);
+        QVERIFY(m_repo->save(*c));
+        const auto loaded = m_repo->load(c->id());
+        QVERIFY(loaded);
+        QCOMPARE(loaded->eddies(), 4'250);
+        QCOMPARE(loaded->rent(), 800);
+        {
+            QFile f(m_repo->filePath(c->id()));
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QJsonObject obj = QJsonDocument::fromJson(f.readAll()).object();
+            QCOMPARE(obj.value(u"eddies").toInt(), 4'250);
+            QCOMPARE(obj.value(u"rent").toInt(), 800);
+        }
+
+        // Negative, too large, rounded, or not a number.
+        const QUuid id = QUuid::createUuid();
+        {
+            QFile f(m_repo->filePath(id));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(R"({ "version": 4, "name": "Messy", "eddies": -30, "rent": 1e12 })");
+        }
+        auto messy = m_repo->load(id);
+        QVERIFY(messy);
+        QCOMPARE(messy->eddies(), 0);
+        QCOMPARE(messy->rent(), Character::kMaxMoney);
+        {
+            QFile f(m_repo->filePath(id));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(R"({ "version": 4, "name": "Messy", "eddies": 99.6, "rent": "cher" })");
+        }
+        messy = m_repo->load(id);
+        QVERIFY(messy);
+        QCOMPARE(messy->eddies(), 100);
+        QCOMPARE(messy->rent(), 0);
     }
 };
 

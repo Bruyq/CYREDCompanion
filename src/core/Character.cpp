@@ -24,6 +24,15 @@ int readInt(const QJsonValue &v)
         return -1'000'000;
     return static_cast<int>(d >= 0 ? d + 0.5 : d - 0.5);
 }
+
+// Reads an amount of money: any numeric value, rounded and clamped; anything else is 0.
+int readMoney(const QJsonValue &v)
+{
+    if (!v.isDouble())
+        return 0;
+    const double d = std::clamp(v.toDouble(), 0.0, static_cast<double>(Character::kMaxMoney));
+    return static_cast<int>(d + 0.5);
+}
 } // namespace
 
 Character::Character(QString name)
@@ -35,6 +44,11 @@ Character::Character(QString name)
 int Character::clampValue(int v)
 {
     return std::clamp(v, kMinValue, kMaxValue);
+}
+
+int Character::clampMoney(int v)
+{
+    return std::clamp(v, 0, kMaxMoney);
 }
 
 int Character::statInitial(Stat s) const
@@ -129,6 +143,18 @@ bool Character::consumeAmmo(qsizetype pos, int count)
     return true;
 }
 
+qsizetype Character::addItem(const QString &title, const QString &description)
+{
+    m_inventory.append(InventoryItem{title, description});
+    return m_inventory.size() - 1;
+}
+
+void Character::removeItem(qsizetype pos)
+{
+    if (pos >= 0 && pos < m_inventory.size())
+        m_inventory.removeAt(pos);
+}
+
 QJsonObject Character::toJson() const
 {
     QJsonObject stats;
@@ -162,6 +188,10 @@ QJsonObject Character::toJson() const
         weapons.append(w);
     }
 
+    QJsonArray inventory;
+    for (const auto &item : m_inventory)
+        inventory.append(QJsonObject{{u"title"_s, item.title}, {u"description"_s, item.description}});
+
     QJsonObject obj;
     obj.insert(u"version"_s, kFormatVersion);
     obj.insert(u"id"_s, m_id.toString(QUuid::WithoutBraces));
@@ -172,6 +202,9 @@ QJsonObject Character::toJson() const
     obj.insert(u"skills"_s, skills);
     obj.insert(u"subSkills"_s, subSkills);
     obj.insert(u"weapons"_s, weapons);
+    obj.insert(u"inventory"_s, inventory);
+    obj.insert(u"eddies"_s, m_eddies);
+    obj.insert(u"rent"_s, m_rent);
     return obj;
 }
 
@@ -239,6 +272,17 @@ Character Character::fromJson(const QJsonObject &obj)
         if (w.contains(u"ammo")) // missing ammo = full magazine
             c.setWeaponAmmo(pos, readInt(w.value(u"ammo")));
     }
+
+    // v1-v3: no "inventory" key, the list stays empty. Non-object entries are dropped.
+    const QJsonArray inventory = obj.value(u"inventory").toArray();
+    for (const QJsonValue &entry : inventory) {
+        if (!entry.isObject())
+            continue;
+        const QJsonObject item = entry.toObject();
+        c.addItem(item.value(u"title").toString(), item.value(u"description").toString());
+    }
+    c.m_eddies = readMoney(obj.value(u"eddies"));
+    c.m_rent = readMoney(obj.value(u"rent"));
 
     return c;
 }

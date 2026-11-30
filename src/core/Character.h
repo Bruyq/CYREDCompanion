@@ -32,12 +32,20 @@ struct WeaponInstance {
     friend bool operator==(const WeaponInstance &, const WeaponInstance &) = default;
 };
 
+// A free-form inventory item.
+struct InventoryItem {
+    QString title;
+    QString description;
+
+    friend bool operator==(const InventoryItem &, const InventoryItem &) = default;
+};
+
 class Character
 {
 public:
     static constexpr int kMinValue = 0;
     static constexpr int kMaxValue = 10;
-    static constexpr int kFormatVersion = 3;
+    static constexpr int kFormatVersion = 4;
 
     // Creates a character with a fresh UUID and every value at 0.
     explicit Character(QString name = {});
@@ -93,9 +101,25 @@ public:
     // Index in kWeapons of the weapon at `pos` (the type is always known).
     std::size_t weaponIndex(qsizetype pos) const;
 
+    // Inventory items, in the order they were added.
+    const QList<InventoryItem> &inventory() const { return m_inventory; }
+    // Appends an item; returns its position.
+    qsizetype addItem(const QString &title, const QString &description = {});
+    // No-op when `pos` is out of range.
+    void removeItem(qsizetype pos);
+
+    // Money, in eddies, clamped to [0, kMaxMoney].
+    static constexpr int kMaxMoney = 999'999'999;
+    int eddies() const { return m_eddies; }
+    void setEddies(int amount) { m_eddies = clampMoney(amount); }
+    // Rent to pay each month.
+    int rent() const { return m_rent; }
+    void setRent(int amount) { m_rent = clampMoney(amount); }
+    static int clampMoney(int v);
+
     QJsonObject toJson() const;
     // Tolerant loader: unknown keys ignored, missing values = 0, out-of-range values clamped.
-    // Reads format v1, v2 (migrated) and v3.
+    // Reads format v1, v2, v3 (migrated) and v4.
     static Character fromJson(const QJsonObject &obj);
 
     static int clampValue(int v);
@@ -113,6 +137,9 @@ private:
     std::array<int, kSkillCount> m_skills{};
     std::array<QList<SubSkill>, kSkillCount> m_subSkills{};
     QList<WeaponInstance> m_weapons;
+    QList<InventoryItem> m_inventory;
+    int m_eddies = 0;
+    int m_rent = 0;
 };
 
 } // namespace cyred

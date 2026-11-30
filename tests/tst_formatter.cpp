@@ -111,7 +111,7 @@ private slots:
         const RollText r = RollFormatter::subSkill(*skillIndexFromKey(u"play_instrument"), u"Guitare"_s,
                                                    4, 2, normal(6));
         QCOMPARE(r.text(),
-                 u"Résultat pour la compétence Jouer d'un instrument (Guitare) : 6(1d10) + 4(TECH) + 2(Niveau compétence) = 12"_s);
+                 u"Résultat pour la compétence Instrument (Guitare) : 6(1d10) + 4(TECH) + 2(Niveau compétence) = 12"_s);
         QCOMPARE(r.title, u"Jet de compétence"_s);
         QCOMPARE(RollFormatter::subSkill(*skillIndexFromKey(u"local_expert"), u"Watson"_s, 1, 1, normal(1 + 1)).text(),
                  u"Résultat pour la compétence Expert local (Watson) : 2(1d10) + 1(INT) + 1(Niveau compétence) = 4"_s);
@@ -136,17 +136,17 @@ private slots:
         QTest::addColumn<bool>("aimed");
         QTest::addColumn<QString>("expected");
         QTest::newRow("normal") << 6 << 0 << false
-            << u"Attaque avec Arme de mêlée moyenne : 6(1d10) + 5(DEX) + 3(Arme de mêlée) = 14\n"
+            << u"Attaque avec Batte de baseball : 6(1d10) + 5(DEX) + 3(Arme de mêlée) = 14\n"
                u"Le défenseur oppose DEX + Esquive + 1d10 (l'attaque touche si 14 est strictement supérieur)."_s;
         QTest::newRow("aimed") << 6 << 0 << true
-            << u"Attaque avec Arme de mêlée moyenne : 6(1d10) + 5(DEX) + 3(Arme de mêlée) - 8(Visée) = 6\n"
+            << u"Attaque avec Batte de baseball : 6(1d10) + 5(DEX) + 3(Arme de mêlée) - 8(Visée) = 6\n"
                u"Le défenseur oppose DEX + Esquive + 1d10 (l'attaque touche si 6 est strictement supérieur).\n"
                u"Tir visé : une seule attaque ce tour (tête, objet tenu ou jambe)."_s;
         QTest::newRow("10") << 10 << 4 << false
-            << u"Attaque avec Arme de mêlée moyenne : 10(1d10) + 4(1d10) + 5(DEX) + 3(Arme de mêlée) = 22\n"
+            << u"Attaque avec Batte de baseball : 10(1d10) + 4(1d10) + 5(DEX) + 3(Arme de mêlée) = 22\n"
                u"Le défenseur oppose DEX + Esquive + 1d10 (l'attaque touche si 22 est strictement supérieur)."_s;
         QTest::newRow("1") << 1 << 7 << false
-            << u"Attaque avec Arme de mêlée moyenne : 1(1d10) - 7(1d10) + 5(DEX) + 3(Arme de mêlée) = 2\n"
+            << u"Attaque avec Batte de baseball : 1(1d10) - 7(1d10) + 5(DEX) + 3(Arme de mêlée) = 2\n"
                u"Le défenseur oppose DEX + Esquive + 1d10 (l'attaque touche si 2 est strictement supérieur)."_s;
     }
     void meleeAttack()
@@ -156,7 +156,7 @@ private slots:
         QFETCH(bool, aimed);
         QFETCH(QString, expected);
         const D10Roll roll = first == 10 ? crit(second) : first == 1 ? fumble(second) : normal(first);
-        const RollText r = RollFormatter::weaponAttack(*weaponIndexFromKey(u"medium_melee"), WeaponMode::Normal,
+        const RollText r = RollFormatter::weaponAttack(*weaponIndexFromKey(u"medium_melee_rod1"), WeaponMode::Normal,
                                                        5, 3, roll, aimed);
         QCOMPARE(r.fullText(), expected);
         QCOMPARE(r.title, u"Attaque"_s);
@@ -175,19 +175,19 @@ private slots:
         const QString dodge = u"Un défenseur avec REF 8 ou plus peut esquiver (DEX + Esquive + 1d10) au lieu du DV."_s;
 
         QTest::newRow("assault rifle") << u"assault_rifle"_s << normalMode << 7 << 0 << 3 << false
-            << u"Attaque avec Fusil d'assaut : 7(1d10) + 6(REF) + 3(Arme d'épaule) = 16\n"
+            << u"Attaque avec Fusil d'assaut : 7(1d10) + 6(REF) + 3(Armes d'épaule) = 16\n"
                u"Portées touchées : 13–25 m (DV 15), 26–50 m (DV 13), 51–100 m (DV 15)\n"
                u"Portées manquées : 0–6 m (DV 17), 7–12 m (DV 16), 101–200 m (DV 20), 201–400 m (DV 25), 401–800 m (DV 30)\n"_s
                + dodge;
         QTest::newRow("pistol aimed, 10") << u"heavy_pistol"_s << normalMode << 10 << 2 << 4 << true
-            << u"Attaque avec Pistolet lourd : 10(1d10) + 2(1d10) + 6(REF) + 4(Arme de poing) - 8(Visée) = 14\n"
+            << u"Attaque avec Pistolet lourd : 10(1d10) + 2(1d10) + 6(REF) + 4(Pistolet) - 8(Visée) = 14\n"
                u"Portées touchées : 0–6 m (DV 13)\n"
                u"Portées manquées : 7–12 m (DV 15), 13–25 m (DV 20), 26–50 m (DV 25), 51–100 m (DV 30), 101–200 m (DV 30)\n"
                u"Hors de portée au-delà de 200 m.\n"
                u"Tir visé : une seule attaque ce tour (tête, objet tenu ou jambe).\n"_s
                + dodge;
         QTest::newRow("pistol, 1, nothing hit") << u"heavy_pistol"_s << normalMode << 1 << 5 << 4 << false
-            << u"Attaque avec Pistolet lourd : 1(1d10) - 5(1d10) + 6(REF) + 4(Arme de poing) = 6\n"
+            << u"Attaque avec Pistolet lourd : 1(1d10) - 5(1d10) + 6(REF) + 4(Pistolet) = 6\n"
                u"Portées touchées : aucune\n"
                u"Portées manquées : 0–6 m (DV 13), 7–12 m (DV 15), 13–25 m (DV 20), 26–50 m (DV 25), 51–100 m (DV 30), 101–200 m (DV 30)\n"
                u"Hors de portée au-delà de 200 m.\n"_s
@@ -208,10 +208,10 @@ private slots:
                u"Chaque cible à pied, à découvert, à 25 m ou moins et en ligne de vue fait WILL + Concentration + 1d10 contre 15.\n"
                u"En cas d'échec, elle doit utiliser sa prochaine action de mouvement pour se mettre à couvert."_s;
         QTest::newRow("shell hit") << u"shotgun"_s << static_cast<int>(WeaponMode::Shell) << 5 << 0 << 4 << false
-            << u"Cartouche de chevrotine avec Fusil à pompe : 5(1d10) + 6(REF) + 4(Arme d'épaule) = 15\n"
+            << u"Cartouche de chevrotine avec Fusil à pompe : 5(1d10) + 6(REF) + 4(Armes d'épaule) = 15\n"
                u"Touche (DV 13) : toutes les cibles visibles à 6 m ou moins devant vous subissent 3d6 (un seul jet pour toutes)."_s;
         QTest::newRow("shell miss") << u"shotgun"_s << static_cast<int>(WeaponMode::Shell) << 3 << 0 << 4 << false
-            << u"Cartouche de chevrotine avec Fusil à pompe : 3(1d10) + 6(REF) + 4(Arme d'épaule) = 13\n"
+            << u"Cartouche de chevrotine avec Fusil à pompe : 3(1d10) + 6(REF) + 4(Armes d'épaule) = 13\n"
                u"Manqué (DV 13)."_s;
     }
     void rangedAttack()
@@ -244,8 +244,8 @@ private slots:
             << u"Dégâts de Pistolet lourd : 4 + 6 + 2 (3d6) = 12"_s;
         QTest::newRow("critical") << u"heavy_pistol"_s << normalMode << QList<int>{6, 6, 2}
             << u"Dégâts de Pistolet lourd : 6 + 6 + 2 (3d6) = 14\n"_s + critical;
-        QTest::newRow("melee") << u"light_melee"_s << normalMode << QList<int>{5}
-            << u"Dégâts de Arme de mêlée légère : 5 (1d6) = 5\n"_s + melee;
+        QTest::newRow("melee") << u"light_melee_cut"_s << normalMode << QList<int>{5}
+            << u"Dégâts de Couteau de combat : 5 (1d6) = 5\n"_s + melee;
         QTest::newRow("autofire") << u"assault_rifle"_s << static_cast<int>(WeaponMode::Autofire) << QList<int>{3, 5}
             << u"Dégâts de Fusil d'assaut (tir automatique) : 3 + 5 (2d6) = 8\n"
                u"×1 = 8, ×2 = 16, ×3 = 24, ×4 = 32 (utilisez le multiplicateur indiqué par l'attaque)"_s;

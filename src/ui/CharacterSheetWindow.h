@@ -8,6 +8,7 @@
 
 #include <array>
 #include <functional>
+#include <optional>
 
 namespace Ui { class CharacterSheetWindow; }
 namespace cyred { class CharacterRepository; struct RollText; }
@@ -33,6 +34,8 @@ public:
     using ConfirmHandler = std::function<bool(const QString &question)>;
     // Shows a roll result (a modal pop-up by default).
     using RollHandler = std::function<void(const cyred::RollText &roll)>;
+    // Asks for a new inventory item (a pop-up by default); nullopt = cancelled.
+    using ItemEditor = std::function<std::optional<cyred::InventoryItem>()>;
 
     CharacterSheetWindow(const cyred::CharacterRepository &repo, cyred::Character character,
                          QWidget *parent = nullptr);
@@ -41,6 +44,7 @@ public:
     const cyred::Character &character() const { return m_character; }
     void setConfirmHandler(ConfirmHandler handler) { m_confirm = std::move(handler); }
     void setRollHandler(RollHandler handler) { m_showRoll = std::move(handler); }
+    void setItemEditor(ItemEditor editor) { m_editItem = std::move(editor); }
 
 signals:
     void closed();
@@ -66,6 +70,10 @@ private:
     void removeWeapon(qsizetype pos);
     void attackWithWeapon(qsizetype pos);
     void rollWeaponDamage(qsizetype pos);
+    void buildInventory();
+    void rebuildInventorySection();
+    void addInventoryItem();
+    void removeInventoryItem(qsizetype pos);
     void applyInitialSize();
     void loadHeader();
     void setupHeaderSizes();
@@ -82,6 +90,7 @@ private:
     WheelGuard *m_wheelGuard;
     ConfirmHandler m_confirm;
     RollHandler m_showRoll;
+    ItemEditor m_editItem;
 
     // Sub-skill rows of each parent skill, in the same order as the model,
     // and the container that holds them (null for non-parent skills).
@@ -105,4 +114,8 @@ private:
     // Group boxes "Armes de mêlée" / "Armes à distance" and their current content.
     std::array<QGroupBox *, 2> m_weaponGroups{};
     std::array<QWidget *, 2> m_weaponSections{};
+
+    // Group box "Objets" and its current content.
+    QGroupBox *m_inventoryGroup = nullptr;
+    QWidget *m_inventorySection = nullptr;
 };
