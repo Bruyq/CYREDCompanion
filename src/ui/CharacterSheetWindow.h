@@ -17,6 +17,7 @@ class QCheckBox;
 class QComboBox;
 class QGridLayout;
 class QGroupBox;
+class QLabel;
 class QLineEdit;
 class QPushButton;
 class QScrollArea;
@@ -36,6 +37,8 @@ public:
     using RollHandler = std::function<void(const cyred::RollText &roll)>;
     // Asks for a new inventory item (a pop-up by default); nullopt = cancelled.
     using ItemEditor = std::function<std::optional<cyred::InventoryItem>()>;
+    // Asks for a new implant of a cyberware section (a pop-up by default); nullopt = cancelled.
+    using ImplantEditor = std::function<std::optional<cyred::Implant>(std::size_t section)>;
 
     CharacterSheetWindow(const cyred::CharacterRepository &repo, cyred::Character character,
                          QWidget *parent = nullptr);
@@ -45,6 +48,7 @@ public:
     void setConfirmHandler(ConfirmHandler handler) { m_confirm = std::move(handler); }
     void setRollHandler(RollHandler handler) { m_showRoll = std::move(handler); }
     void setItemEditor(ItemEditor editor) { m_editItem = std::move(editor); }
+    void setImplantEditor(ImplantEditor editor) { m_editImplant = std::move(editor); }
 
 signals:
     void closed();
@@ -74,6 +78,11 @@ private:
     void rebuildInventorySection();
     void addInventoryItem();
     void removeInventoryItem(qsizetype pos);
+    void buildCyberware();
+    void rebuildCyberSection(std::size_t section);
+    void updateHumanityTotal();
+    void addImplant(std::size_t section);
+    void removeImplant(std::size_t section, qsizetype pos);
     void applyInitialSize();
     void loadHeader();
     void setupHeaderSizes();
@@ -91,6 +100,7 @@ private:
     ConfirmHandler m_confirm;
     RollHandler m_showRoll;
     ItemEditor m_editItem;
+    ImplantEditor m_editImplant;
 
     // Sub-skill rows of each parent skill, in the same order as the model,
     // and the container that holds them (null for non-parent skills).
@@ -118,4 +128,15 @@ private:
     // Group box "Objets" and its current content.
     QGroupBox *m_inventoryGroup = nullptr;
     QWidget *m_inventorySection = nullptr;
+
+    // Widgets of each cyberware section; `slotList` is rebuilt on every change.
+    struct CyberSectionWidgets {
+        QGroupBox *group = nullptr;
+        QCheckBox *active = nullptr;
+        QLabel *count = nullptr;
+        QToolButton *add = nullptr;
+        QWidget *slotList = nullptr;
+    };
+    std::array<CyberSectionWidgets, cyred::kCyberSectionCount> m_cyberSections{};
+    QLabel *m_humanityTotal = nullptr;
 };

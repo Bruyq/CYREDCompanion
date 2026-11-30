@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/CyberwareCatalog.h"
 #include "core/Role.h"
 #include "core/SkillCatalog.h"
 #include "core/Stat.h"
@@ -38,6 +39,15 @@ struct InventoryItem {
     QString description;
 
     friend bool operator==(const InventoryItem &, const InventoryItem &) = default;
+};
+
+// An implant installed in a slot of a cyberware section.
+struct Implant {
+    QString name;
+    int humanityLoss = 0; // in [0, Character::kMaxHumanityLoss]
+    QString description;
+
+    friend bool operator==(const Implant &, const Implant &) = default;
 };
 
 class Character
@@ -117,6 +127,23 @@ public:
     void setRent(int amount) { m_rent = clampMoney(amount); }
     static int clampMoney(int v);
 
+    // Cyberware, one section per kCyberSections entry. Implants only exist in an
+    // active section (base piece installed), up to the section's slot count.
+    static constexpr int kMaxHumanityLoss = 100;
+    bool cyberSectionActive(std::size_t section) const { return m_cyberActive.at(section); }
+    // Activating always succeeds. Deactivating a section that still holds
+    // implants is refused (returns false).
+    bool setCyberSectionActive(std::size_t section, bool active);
+    const QList<Implant> &implants(std::size_t section) const { return m_implants.at(section); }
+    // Appends an implant (humanity loss clamped); returns its position, or -1 if
+    // the section is inactive or full.
+    qsizetype addImplant(std::size_t section, const QString &name, int humanityLoss,
+                         const QString &description = {});
+    // No-op when `pos` is out of range.
+    void removeImplant(std::size_t section, qsizetype pos);
+    // Sum of the humanity loss of every implant.
+    int totalHumanityLoss() const;
+
     QJsonObject toJson() const;
     // Tolerant loader: unknown keys ignored, missing values = 0, out-of-range values clamped.
     // Reads format v1, v2, v3 (migrated) and v4.
@@ -140,6 +167,8 @@ private:
     QList<InventoryItem> m_inventory;
     int m_eddies = 0;
     int m_rent = 0;
+    std::array<bool, kCyberSectionCount> m_cyberActive{};
+    std::array<QList<Implant>, kCyberSectionCount> m_implants{};
 };
 
 } // namespace cyred

@@ -33,6 +33,7 @@ add_library(cyred_core STATIC
     src/core/ColumnSplit.h     src/core/ColumnSplit.cpp
     src/core/WeaponCatalog.h   src/core/WeaponCatalog.cpp
     src/core/WeaponAttack.h    src/core/WeaponAttack.cpp
+    src/core/CyberwareCatalog.h src/core/CyberwareCatalog.cpp
 )
 target_include_directories(cyred_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(cyred_core PUBLIC Qt6::Core PRIVATE cyred_warnings)
@@ -45,6 +46,7 @@ add_library(cyred_ui STATIC
     src/ui/CharacterSheetWindow.h  src/ui/CharacterSheetWindow.cpp  src/ui/CharacterSheetWindow.ui
     src/ui/WheelGuard.h            src/ui/WheelGuard.cpp
     src/ui/InventoryItemDialog.h   src/ui/InventoryItemDialog.cpp
+    src/ui/ImplantDialog.h         src/ui/ImplantDialog.cpp
 )
 set_target_properties(cyred_ui PROPERTIES AUTOUIC ON AUTOMOC ON)
 target_link_libraries(cyred_ui PUBLIC cyred_core Qt6::Widgets PRIVATE cyred_warnings)
@@ -94,4 +96,5 @@ cyred_add_test(tst_character)
 cyred_add_test(tst_repository)
 cyred_add_test(tst_columns)
 cyred_add_test(tst_weapons)
+cyred_add_test(tst_cyberware)
 cyred_add_widget_test(tst_sheet)

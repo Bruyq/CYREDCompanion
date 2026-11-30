@@ -5,6 +5,7 @@
 #include "core/ColumnSplit.h"
 #include "core/RollFormatter.h"
 #include "core/WeaponAttack.h"
+#include "ui/ImplantDialog.h"
 #include "ui/InventoryItemDialog.h"
 #include "ui/WheelGuard.h"
 
@@ -114,6 +115,12 @@ CharacterSheetWindow::CharacterSheetWindow(const CharacterRepository &repo, Char
             return std::nullopt;
         return dialog.item();
     };
+    m_editImplant = [this](std::size_t section) -> std::optional<Implant> {
+        ImplantDialog dialog(cyberSectionInfo(section).nameFr.toString(), this);
+        if (dialog.exec() != QDialog::Accepted)
+            return std::nullopt;
+        return dialog.implant();
+    };
 
     for (const auto &role : kRoles)
         ui->roleCombo->addItem(role.nameFr.toString(), static_cast<int>(roleIndex(role.id)));
@@ -126,6 +133,7 @@ CharacterSheetWindow::CharacterSheetWindow(const CharacterRepository &repo, Char
     buildSkills();
     buildWeapons();
     buildInventory();
+    buildCyberware();
 
     connect(ui->nameEdit, &QLineEdit::editingFinished, this, &CharacterSheetWindow::commitName);
     connect(ui->roleCombo, &QComboBox::currentIndexChanged, this, [this](int index) {
@@ -156,6 +164,7 @@ CharacterSheetWindow::~CharacterSheetWindow()
     ui->skillsContainer->removeEventFilter(this);
     ui->weaponsContainer->removeEventFilter(this);
     ui->inventoryContainer->removeEventFilter(this);
+    ui->cyberwareContainer->removeEventFilter(this);
     for (QObject *child : findChildren<QObject *>())
         QObject::disconnect(child, nullptr, this, nullptr);
     delete ui;
@@ -367,6 +376,8 @@ bool CharacterSheetWindow::eventFilter(QObject *watched, QEvent *event)
             updateScrollMinimumSize(ui->weaponsScroll);
         else if (watched == ui->inventoryContainer)
             updateScrollMinimumSize(ui->inventoryScroll);
+        else if (watched == ui->cyberwareContainer)
+            updateScrollMinimumSize(ui->cyberwareScroll);
     }
     return QMainWindow::eventFilter(watched, event);
 }
@@ -921,6 +932,184 @@ void CharacterSheetWindow::removeInventoryItem(qsizetype pos)
         return;
     m_character.removeItem(pos);
     rebuildInventorySection();
+    save();
+}
+
+// ---------------------------------------------------------------------------
+// Cyberware tab
+// ---------------------------------------------------------------------------
+
+void CharacterSheetWindow::buildCyberware()
+{
+    constexpr int kColumns = 3;
+    QWidget *container = ui->cyberwareContainer;
+
+    m_humanityTotal = new QLabel(container);
+    m_humanityTotal->setObjectName(u"humanityTotal"_s);
+    QFont bold = m_humanityTotal->font();
+    bold.setBold(true);
+    m_humanityTotal->setFont(bold);
+    ui->cyberwareLayout->addWidget(m_humanityTotal);
+
+    auto *grid = new QGridLayout;
+    for (int c = 0; c < kColumns; ++c)
+        grid->setColumnStretch(c, 1);
+    for (std::size_t i = 0; i < kCyberSectionCount; ++i) {
+        const CyberSectionInfo &info = kCyberSections[i];
+        CyberSectionWidgets &w = m_cyberSections[i];
+
+        w.group = new QGroupBox(container);
+        w.group->setObjectName(u"cyber_%1"_s.arg(info.key));
+        auto *layout = new QVBoxLayout(w.group);
+
+        auto *header = new QHBoxLayout;
+        w.active = new QCheckBox(info.nameFr.toString(), w.group);
+        w.active->setObjectName(u"cyberActive"_s);
+        w.active->setFont(bold);
+        w.active->setChecked(m_character.cyberSectionActive(i));
+        w.count = new QLabel(w.group);
+        w.count->setObjectName(u"cyberCount"_s);
+        w.add = new QToolButton(w.group);
+        w.add->setObjectName(u"addImplant"_s);
+        w.add->setText(u"+"_s);
+        header->addWidget(w.active);
+        header->addStretch(1);
+        header->addWidget(w.count);
+        header->addWidget(w.add);
+        layout->addLayout(header);
+
+        connect(w.active, &QCheckBox::toggled, this, [this, i](bool checked) {
+            if (!m_character.setCyberSectionActive(i, checked)) {
+                // Refused: the section still holds implants.
+                const QSignalBlocker block(m_cyberSections[i].active);
+                m_cyberSections[i].active->setChecked(true);
+                return;
+            }
+            rebuildCyberSection(i);
+            save();
+        });
+        connect(w.add, &QToolButton::clicked, this, [this, i] { addImplant(i); });
+
+        const int index = static_cast<int>(i);
+        grid->addWidget(w.group, index / kColumns, index % kColumns, Qt::AlignTop);
+        rebuildCyberSection(i);
+    }
+    ui->cyberwareLayout->addLayout(grid);
+    ui->cyberwareLayout->addStretch(1);
+
+    updateHumanityTotal();
+    updateScrollMinimumSize(ui->cyberwareScroll);
+    ui->cyberwareContainer->installEventFilter(this);
+}
+
+void CharacterSheetWindow::rebuildCyberSection(std::size_t section)
+{
+    const CyberSectionInfo &info = kCyberSections[section];
+    CyberSectionWidgets &w = m_cyberSections[section];
+    const QList<Implant> &implants = m_character.implants(section);
+    const bool active = m_character.cyberSectionActive(section);
+    const bool full = implants.size() >= info.slotCount;
+
+    // The base piece cannot be removed while it holds implants.
+    w.active->setEnabled(implants.isEmpty());
+    w.active->setToolTip(implants.isEmpty() ? u"Installer ou retirer la pièce mère"_s
+                                            : u"Retirez d'abord les implants de cette section"_s);
+    w.count->setText(u"%1/%2"_s.arg(implants.size()).arg(info.slotCount));
+    w.add->setEnabled(active && !full);
+    w.add->setToolTip(!active ? u"Installez d'abord la pièce mère"_s
+                      : full  ? u"Tous les emplacements sont occupés"_s
+                              : u"Ajouter un implant"_s);
+
+    if (QWidget *old = w.slotList) {
+        // We may be inside the clicked() of a child of `old`: defer the deletion.
+        w.group->layout()->removeWidget(old);
+        old->hide();
+        old->deleteLater();
+    }
+    auto *slotList = new QWidget(w.group);
+    w.slotList = slotList;
+    auto *grid = new QGridLayout(slotList);
+    grid->setContentsMargins(0, 0, 0, 0);
+    grid->setColumnStretch(1, 1);
+
+    int row = 0;
+    for (qsizetype pos = 0; pos < implants.size(); ++pos) {
+        const Implant &implant = implants[pos];
+        auto *remove = new QToolButton(slotList);
+        remove->setObjectName(u"implantRemove"_s);
+        remove->setText(u"−"_s);
+        remove->setToolTip(u"Retirer l'implant"_s);
+        grid->addWidget(remove, row, 0, Qt::AlignTop);
+        connect(remove, &QToolButton::clicked, this, [this, section, pos] { removeImplant(section, pos); });
+
+        auto *name = new QLabel(implant.name, slotList);
+        name->setObjectName(u"implantName"_s);
+        name->setTextFormat(Qt::PlainText);
+        name->setWordWrap(true);
+        name->setMinimumWidth(charsWidth(name, 10));
+        grid->addWidget(name, row, 1);
+
+        auto *loss = new QLabel(u"−%1 HUM"_s.arg(implant.humanityLoss), slotList);
+        loss->setObjectName(u"implantHumanityLoss"_s);
+        loss->setToolTip(u"Perte d'humanité"_s);
+        grid->addWidget(loss, row, 2, Qt::AlignTop | Qt::AlignRight);
+        ++row;
+
+        if (!implant.description.isEmpty()) {
+            auto *description = new QLabel(implant.description, slotList);
+            description->setObjectName(u"implantDescription"_s);
+            description->setTextFormat(Qt::PlainText);
+            description->setWordWrap(true);
+            description->setMinimumWidth(charsWidth(description, 10));
+            description->setForegroundRole(QPalette::PlaceholderText);
+            description->setTextInteractionFlags(Qt::TextSelectableByMouse);
+            grid->addWidget(description, row, 1, 1, 2);
+            ++row;
+        }
+    }
+    for (qsizetype slot = implants.size(); slot < info.slotCount; ++slot) {
+        auto *label = new QLabel(u"Emplacement libre"_s, slotList);
+        label->setObjectName(u"freeSlot"_s);
+        label->setForegroundRole(QPalette::PlaceholderText);
+        grid->addWidget(label, row++, 1, 1, 2);
+    }
+    // Without its base piece, the slots are shown greyed out.
+    slotList->setEnabled(active);
+    w.group->layout()->addWidget(slotList);
+    slotList->show();
+}
+
+void CharacterSheetWindow::updateHumanityTotal()
+{
+    m_humanityTotal->setText(u"Perte d'humanité totale : %1"_s.arg(m_character.totalHumanityLoss()));
+}
+
+void CharacterSheetWindow::addImplant(std::size_t section)
+{
+    if (!m_editImplant || !m_character.cyberSectionActive(section)
+        || m_character.implants(section).size() >= kCyberSections[section].slotCount)
+        return;
+    const std::optional<Implant> implant = m_editImplant(section);
+    if (!implant)
+        return;
+    if (m_character.addImplant(section, implant->name, implant->humanityLoss, implant->description) < 0)
+        return;
+    rebuildCyberSection(section);
+    updateHumanityTotal();
+    save();
+}
+
+void CharacterSheetWindow::removeImplant(std::size_t section, qsizetype pos)
+{
+    if (pos < 0 || pos >= m_character.implants(section).size())
+        return;
+    const QString question = u"Retirer l'implant %1 de %2 ?"_s.arg(m_character.implants(section).at(pos).name,
+                                                                     kCyberSections[section].nameFr);
+    if (!m_confirm || !m_confirm(question))
+        return;
+    m_character.removeImplant(section, pos);
+    rebuildCyberSection(section);
+    updateHumanityTotal();
     save();
 }
 

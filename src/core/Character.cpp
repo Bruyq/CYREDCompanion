@@ -155,6 +155,38 @@ void Character::removeItem(qsizetype pos)
         m_inventory.removeAt(pos);
 }
 
+bool Character::setCyberSectionActive(std::size_t section, bool active)
+{
+    if (!active && !m_implants.at(section).isEmpty())
+        return false;
+    m_cyberActive.at(section) = active;
+    return true;
+}
+
+qsizetype Character::addImplant(std::size_t section, const QString &name, int humanityLoss,
+                                const QString &description)
+{
+    if (!m_cyberActive.at(section) || m_implants[section].size() >= kCyberSections[section].slotCount)
+        return -1;
+    m_implants[section].append(Implant{name, std::clamp(humanityLoss, 0, kMaxHumanityLoss), description});
+    return m_implants[section].size() - 1;
+}
+
+void Character::removeImplant(std::size_t section, qsizetype pos)
+{
+    if (pos >= 0 && pos < m_implants.at(section).size())
+        m_implants[section].removeAt(pos);
+}
+
+int Character::totalHumanityLoss() const
+{
+    int total = 0;
+    for (const auto &list : m_implants)
+        for (const auto &implant : list)
+            total += implant.humanityLoss;
+    return total;
+}
+
 QJsonObject Character::toJson() const
 {
     QJsonObject stats;
@@ -205,6 +237,18 @@ QJsonObject Character::toJson() const
     obj.insert(u"inventory"_s, inventory);
     obj.insert(u"eddies"_s, m_eddies);
     obj.insert(u"rent"_s, m_rent);
+
+    QJsonObject cyberware;
+    for (std::size_t i = 0; i < kCyberSectionCount; ++i) {
+        QJsonArray implants;
+        for (const auto &implant : m_implants[i])
+            implants.append(QJsonObject{{u"name"_s, implant.name},
+                                        {u"humanityLoss"_s, implant.humanityLoss},
+                                        {u"description"_s, implant.description}});
+        cyberware.insert(kCyberSections[i].key.toString(),
+                         QJsonObject{{u"active"_s, m_cyberActive[i]}, {u"implants"_s, implants}});
+    }
+    obj.insert(u"cyberware"_s, cyberware);
     return obj;
 }
 
@@ -283,6 +327,28 @@ Character Character::fromJson(const QJsonObject &obj)
     }
     c.m_eddies = readMoney(obj.value(u"eddies"));
     c.m_rent = readMoney(obj.value(u"rent"));
+
+    // Unknown sections and non-object entries are ignored. A section holding
+    // implants is active whatever its flag; extra implants beyond the slots are dropped.
+    const QJsonObject cyberware = obj.value(u"cyberware").toObject();
+    for (auto it = cyberware.begin(); it != cyberware.end(); ++it) {
+        const auto idx = cyberSectionIndexFromKey(it.key());
+        if (!idx || !it.value().isObject())
+            continue;
+        const QJsonObject section = it.value().toObject();
+        const QJsonArray implants = section.value(u"implants").toArray();
+        bool hasImplant = false;
+        for (const QJsonValue &entry : implants)
+            hasImplant = hasImplant || entry.isObject();
+        c.setCyberSectionActive(*idx, section.value(u"active").toBool() || hasImplant);
+        for (const QJsonValue &entry : implants) {
+            if (!entry.isObject())
+                continue;
+            const QJsonObject implant = entry.toObject();
+            c.addImplant(*idx, implant.value(u"name").toString(), readInt(implant.value(u"humanityLoss")),
+                         implant.value(u"description").toString());
+        }
+    }
 
     return c;
 }

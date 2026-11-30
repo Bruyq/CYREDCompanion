@@ -188,6 +188,27 @@ Le code est l'abréviation affichée dans les résultats de jets (ex. `4(REF)`).
 
 > **Compétences mères** : Langue, Science, Expert local et Instrument n'ont pas de niveau propre. Elles contiennent une liste de **sous-compétences** nommées (ex. Langue → Japonais), qui utilisent la caractéristique de leur mère. La liste de ces compétences est définie à un seul endroit (`kParentSkillKeys` dans `SkillCatalog.h`). Arts martiaux reste une compétence simple (voir « Hors périmètre »).
 
+### Cybermatériel (12 sections)
+
+Le catalogue (`CyberwareCatalog`, tableau `kCyberSections`) définit les sections de cybermatériel. Chaque section est décrite par sa **pièce mère** (installée ou non) et offre un nombre fixe d'**emplacements** pour des implants. L'ordre du catalogue est l'ordre d'affichage.
+
+|Id|Pièce mère|Emplacements|
+|-|-|-|
+|`cyberaudio`|Kit cyberaudio|3|
+|`right_cybereye`|Cyberœil droit|3|
+|`left_cybereye`|Cyberœil gauche|3|
+|`right_cyberarm`|Cyberbras droit|4|
+|`left_cyberarm`|Cyberbras gauche|4|
+|`neural_link`|Câblage neural|5|
+|`right_cyberleg`|Cyberjambe droite|3|
+|`left_cyberleg`|Cyberjambe gauche|3|
+|`internal`|Cyberimplants internes|7|
+|`external`|Cyberimplants externes|7|
+|`fashionware`|Cyberfashion|7|
+|`borgware`|Cyborgimplants|7|
+
+> Des `static_assert` vérifient que les identifiants sont uniques et que chaque section a au moins un emplacement.
+
 ### Armes (23)
 
 Le catalogue (`WeaponCatalog`, tableau `kWeapons`) reprend les types d'armes non exotiques du livre de base. Les armes de mêlée y sont déclinées en **armes nommées** : chacune a les statistiques de sa classe (légère, moyenne, lourde, très lourde), seul le nom affiché change. Les armes à distance gardent le nom de leur type. L'ordre du catalogue est celui de la liste d'ajout : mêlée d'abord, puis distance.
@@ -277,8 +298,13 @@ Tranches de portée (en mètres) : 0–6, 7–12, 13–25, 26–50, 51–100, 10
   * opérations : `addWeapon(typeId)` (chargeur plein ; renvoie -1 pour un type inconnu), `removeWeapon`, `setWeaponAmmo` (bornée), `reloadWeapon` (chargeur plein) et `consumeAmmo(pos, n)`, qui renvoie `false` sans rien retirer s'il n'y a pas assez de munitions (une arme sans chargeur réussit toujours sans rien consommer). Elles ne font rien sur une position invalide.
 * `inventory` : liste ordonnée (ordre d'ajout) d'`InventoryItem { title: QString, description: QString }`, objets libres sans lien avec un catalogue. Opérations : `addItem(title, description)` (ajout en fin, renvoie la position) et `removeItem(pos)` (ne fait rien sur une position invalide). Le modèle n'impose rien sur le contenu ; le titre non vide est garanti par la pop-up d'ajout.
 * `eddies` : argent disponible ; `rent` : loyer à payer chaque mois. Deux entiers bornés à \[0, 999 999 999] (`kMaxMoney`) par le modèle (`setEddies`, `setRent`) : pas de dette.
+* **Cybermatériel** : pour chaque section du catalogue, un booléen « pièce mère installée » (`cyberSectionActive`, faux par défaut) et une liste ordonnée d'`Implant { name: QString, humanityLoss: int 0–100, description: QString }` :
+  * un implant ne peut exister que dans une section **active**, et dans la limite de ses emplacements : `addImplant(section, name, humanityLoss, description)` renvoie -1 sinon ; la perte d'humanité est bornée à \[0, 100] (`kMaxHumanityLoss`) ;
+  * `setCyberSectionActive(section, false)` est **refusé** (renvoie `false`) tant que la section contient des implants ; l'activation réussit toujours ;
+  * `removeImplant(section, pos)` ne fait rien sur une position invalide ;
+  * `totalHumanityLoss()` : somme des pertes d'humanité de tous les implants. Elle n'est pas reportée automatiquement sur l'Empathie.
 
-Toutes les valeurs sont bornées à \[0, 10] par le modèle lui-même (un setter hors bornes est ramené dans l'intervalle), pas seulement par l'interface (sauf les eddies et le loyer, bornés à \[0, `kMaxMoney`]). Valeur par défaut d'un nouveau personnage : 0 partout (y compris les valeurs initiales de LUCK et EMP), aucune sous-compétence, aucune arme, inventaire vide, 0 eddie et loyer à 0, nom fourni.
+Toutes les valeurs sont bornées à \[0, 10] par le modèle lui-même (un setter hors bornes est ramené dans l'intervalle), pas seulement par l'interface (sauf les eddies et le loyer, bornés à \[0, `kMaxMoney`]). Valeur par défaut d'un nouveau personnage : 0 partout (y compris les valeurs initiales de LUCK et EMP), aucune sous-compétence, aucune arme, inventaire vide, 0 eddie et loyer à 0, aucune pièce mère installée, nom fourni.
 
 ### Persistance
 
@@ -314,7 +340,14 @@ Toutes les valeurs sont bornées à \[0, 10] par le modèle lui-même (un setter
     { "title": "Lampe torche", "description": "" }
   ],
   "eddies": 2500,
-  "rent": 1000
+  "rent": 1000,
+  "cyberware": {
+    "right_cyberarm": { "active": true, "implants": [
+      { "name": "Lance-grappin", "humanityLoss": 7, "description": "Portée 30 m." }
+    ] },
+    "cyberaudio": { "active": false, "implants": [] },
+    "…": "une entrée par section du catalogue"
+  }
 }
 ```
 
@@ -336,8 +369,13 @@ Toutes les valeurs sont bornées à \[0, 10] par le modèle lui-même (un setter
   * toujours écrit, y compris vide ;
   * un `title` ou une `description` absent vaut `""` ; une entrée qui n'est pas un objet JSON est ignorée.
 * **Eddies et loyer** (`eddies`, `rent`, depuis la version 4) : toujours écrits ; une valeur absente ou non numérique vaut 0 ; une valeur décimale est arrondie ; une valeur hors bornes est ramenée dans \[0, `kMaxMoney`].
-* **Migration depuis la version 3** : `inventory` absent → inventaire vide, `eddies` et `rent` absents → 0 ; le fichier est réécrit en version 4 à la prochaine sauvegarde.
-* Sauvegarde automatique à chaque modification (et à la fermeture de la fenêtre), y compris après l'ajout ou la suppression d'une arme, une attaque qui consomme des munitions et un rechargement, ainsi qu'après l'ajout ou la suppression d'un objet d'inventaire et chaque modification des eddies ou du loyer. Écriture atomique via `QSaveFile`.
+* **Cybermatériel** (`cyberware`, depuis la version 4) : objet indexé par l'identifiant de section, toujours écrit avec les 12 sections (`active` et `implants`, liste éventuellement vide). Au chargement :
+  * une section inconnue, ou dont la valeur n'est pas un objet, est ignorée ; une section absente est inactive et vide ;
+  * une section qui contient au moins un implant est **active**, quelle que soit la valeur de `active` ;
+  * `name` et `description` absents valent `""` ; `humanityLoss` absent vaut 0, est arrondi et ramené dans \[0, 100] ; une entrée qui n'est pas un objet est ignorée ;
+  * les implants au-delà du nombre d'emplacements sont ignorés, et retirés à la prochaine sauvegarde.
+* **Migration depuis la version 3** : `inventory` absent → inventaire vide, `eddies` et `rent` absents → 0, `cyberware` absent → aucune pièce mère ; le fichier est réécrit en version 4 à la prochaine sauvegarde.
+* Sauvegarde automatique à chaque modification (et à la fermeture de la fenêtre), y compris après l'ajout ou la suppression d'une arme, une attaque qui consomme des munitions et un rechargement, ainsi qu'après l'ajout ou la suppression d'un objet d'inventaire et chaque modification des eddies ou du loyer, de l'installation d'une pièce mère et de l'ajout ou du retrait d'un implant. Écriture atomique via `QSaveFile`.
 
 ## Écrans
 
@@ -369,12 +407,13 @@ Mise en page inspirée de la fiche papier de Cyberpunk RED. Disposition vertical
    | Ligne 2 | WILL   | LUCK   | MOVE   | BODY   | EMP    |
 
    Chaque cellule contient le libellé « Nom (CODE) » puis un `QSpinBox` 0–10, centré verticalement. LUCK et EMP ont deux `QSpinBox` empilés, chacun précédé de son libellé court : « Actuelle » et « Initiale ».
-3. **Compétences, armes et inventaire** : un `QTabWidget` (`skillsTabs`) qui prend toute la hauteur restante (facteur d'étirement 1), avec trois onglets dans cet ordre :
+3. **Compétences, armes, inventaire et cybermatériel** : un `QTabWidget` (`skillsTabs`) qui prend toute la hauteur restante (facteur d'étirement 1), avec quatre onglets dans cet ordre :
    * **« Compétences »** : les compétences (voir plus bas) dans une `QScrollArea` (`widgetResizable`) ;
    * **« Armes »** : la page des armes (voir « Onglet Armes »), elle aussi dans une `QScrollArea` (`widgetResizable`) ;
-   * **« Inventaire »** : la page de l'inventaire (voir « Onglet Inventaire »), elle aussi dans une `QScrollArea` (`widgetResizable`).
+   * **« Inventaire »** : la page de l'inventaire (voir « Onglet Inventaire »), elle aussi dans une `QScrollArea` (`widgetResizable`) ;
+   * **« Cybermatériel »** : la page du cybermatériel (voir « Onglet Cybermatériel »), elle aussi dans une `QScrollArea` (`widgetResizable`).
 
-   Ces trois zones sont les **seules** zones défilantes, et seulement verticalement : barre horizontale `ScrollBarAlwaysOff`, barre verticale `ScrollBarAsNeeded`. L'onglet actif à l'ouverture est « Compétences » ; il n'est pas sauvegardé.
+   Ces quatre zones sont les **seules** zones défilantes, et seulement verticalement : barre horizontale `ScrollBarAlwaysOff`, barre verticale `ScrollBarAsNeeded`. L'onglet actif à l'ouverture est « Compétences » ; il n'est pas sauvegardé.
 
 #### Taille minimale et redimensionnement
 
@@ -383,6 +422,7 @@ Mise en page inspirée de la fiche papier de Cyberpunk RED. Disposition vertical
 * **Zone des compétences** : les 3 colonnes sont toujours entièrement visibles en largeur. La largeur minimale de la `QScrollArea` vaut `minimumSizeHint().width()` du contenu, plus `PM_ScrollBarExtent`, plus le cadre. Elle est recalculée à chaque `LayoutRequest` du contenu (ajout ou suppression d'une sous-compétence, par exemple). La hauteur minimale permet de voir environ 5 lignes de compétences.
 * **Zone des armes** : même règle, avec le contenu de la page « Armes » (recalculée à l'ajout ou à la suppression d'une arme).
 * **Zone de l'inventaire** : même règle, avec le contenu de la page « Inventaire ». Les titres et descriptions longs passent à la ligne au lieu d'élargir la fenêtre.
+* **Zone du cybermatériel** : même règle, avec le contenu de la page « Cybermatériel » (recalculée à chaque modification). Les noms et descriptions d'implants passent à la ligne.
 * **Onglets** : la largeur minimale du `QTabWidget` est le maximum de celles de ses pages (son `QStackedLayout` tient compte de la page masquée). Changer d'onglet ne redimensionne jamais la fenêtre et ne fait jamais apparaître de défilement horizontal.
 * **Fenêtre** : sa taille minimale découle des layouts (`SetMinimumSize`). Un `resize()` plus petit est refusé. À l'ouverture, elle prend sa taille minimale, agrandie si possible pour montrer toutes les compétences sans défilement, dans la limite de `availableGeometry()` de l'écran.
 
@@ -452,6 +492,18 @@ Les champs non éditables sont des `QLineEdit` en `readOnly` avec `Qt::NoFocus` 
   * « Loyer mensuel : » (`rentSpin`) : le montant à payer chaque mois.
 
   Ce sont des `QSpinBox` de 0 à 999 999 999, suffixe « eb », séparateurs de milliers affichés, protégés par `WheelGuard`. Toute modification est enregistrée. Aucun calcul automatique (le loyer n'est jamais déduit des eddies).
+
+#### Onglet Cybermatériel
+
+* **En haut de page**, en gras : « Perte d'humanité totale : N » (`humanityTotal`), somme des pertes d'humanité de tous les implants, mise à jour à chaque ajout ou retrait.
+* **Sections** : les 12 sections du catalogue, dans son ordre, dans une **grille de 3 colonnes** (4 lignes : Kit cyberaudio, Cyberœil droit, Cyberœil gauche ; Cyberbras droit, Cyberbras gauche, Câblage neural ; Cyberjambe droite, Cyberjambe gauche, Cyberimplants internes ; Cyberimplants externes, Cyberfashion, Cyborgimplants). Les colonnes ont la même largeur et chaque section est alignée en haut de sa cellule. Chaque section est une `QGroupBox` (`cyber_<id>`) qui contient :
+  * une ligne d'en-tête : une **case à cocher** portant le nom de la pièce mère, en gras (cochée = pièce mère installée), le nombre d'emplacements occupés « 1/4 », puis un bouton **« + »** (`QToolButton`) ;
+  * une ligne par emplacement : pour chaque implant, dans l'ordre d'ajout, un bouton **« − »**, le **nom** (retour à la ligne automatique) et la **perte d'humanité** alignée à droite (« −7 HUM », infobulle « Perte d'humanité »), puis, si elle n'est pas vide, la **description** sous le nom, en gris ; puis « Emplacement libre » en gris pour chaque emplacement restant.
+* **Pièce mère non installée** : les emplacements sont affichés grisés (désactivés) et « + » est désactivé (infobulle « Installez d'abord la pièce mère »).
+* **Cocher** la case installe la pièce mère : « + » devient actif s'il reste un emplacement. **Décocher** n'est possible que si la section ne contient aucun implant : tant qu'elle en contient, la case est désactivée (infobulle « Retirez d'abord les implants de cette section »).
+* **« + »** ouvre une pop-up modale « Ajouter un implant — <pièce mère> » (`ImplantDialog`) : « Nom : » (`QLineEdit`, obligatoire), « Perte d'humanité : » (`QSpinBox` 0–100), « Description : » (`QPlainTextEdit` multiligne, facultative), puis OK / Annuler. OK est désactivé tant que le nom est vide ou blanc. À la validation, l'implant est ajouté dans le premier emplacement libre (nom sans espaces aux extrémités, description sans espaces ni lignes vides finales) ; si la pop-up est annulée, **rien n'est créé**. « + » est désactivé quand tous les emplacements sont occupés (infobulle « Tous les emplacements sont occupés »). La pop-up est injectable via `setImplantEditor` pour les tests.
+* **« − »** demande toujours confirmation : « Retirer l'implant Lance-grappin de Cyberbras droit ? » (même fonction injectable, `setConfirmHandler`). Après retrait, les autres implants gardent leur ordre.
+* Toute modification est enregistrée. Les implants ne sont pas modifiables après création (les retirer puis les recréer).
 
 #### Molette de la souris
 
@@ -630,6 +682,13 @@ Si le total est inférieur ou égal à 13 : `Manqué (DV 13).`
   * sous-compétences : ajout, ordre conservé, niveau borné, suppression ;
   * inventaire : ajout, ordre conservé, suppression, position invalide ignorée ;
   * eddies et loyer : 0 par défaut, bornés à \[0, `kMaxMoney`], conservés par l'aller-retour JSON au-delà de 1 000 000.
+* **Cybermatériel** (`tst_cyberware`) :
+  * catalogue : 12 sections, noms et nombres d'emplacements conformes, identifiants retrouvés ;
+  * par défaut, aucune pièce mère et aucun implant ;
+  * pas d'implant dans une section inactive ; pas plus d'implants que d'emplacements ;
+  * perte d'humanité bornée à \[0, 100] et totalisée ;
+  * désactivation refusée tant que la section n'est pas vide ; retrait en gardant l'ordre ; position invalide ignorée ;
+  * aller-retour JSON (12 sections toujours écrites) ; chargement tolérant (implants dans une section inactive → active, implants en trop ignorés, valeurs hors bornes, entrées et sections inconnues ignorées, clé `cyberware` absente).
 * **Répartition en colonnes** (`tst_columns`) :
   * l'ordre du catalogue est respecté colonne par colonne ;
   * une section n'est jamais coupée ;
@@ -660,7 +719,8 @@ Si le total est inférieur ou égal à 13 : `Manqué (DV 13).`
   * en tir automatique, « Viser » est désactivé et une attaque consomme 10 munitions ; en tir de suppression, « Dégâts » est désactivé ;
   * inventaire : « Aucun objet » au départ ; « + » validé ajoute une ligne « − », titre, description et sauvegarde ; « + » annulé n'ajoute rien ; « − » demande confirmation puis supprime en gardant l'ordre ; dans la pop-up, OK est désactivé tant que le titre est vide ou blanc ;
   * « Finances » est sous les objets, dans la page Inventaire, avec Eddies puis Loyer ; une modification est enregistrée et la molette ne change pas les valeurs ;
-  * passer d'un onglet à l'autre ne change pas la taille de la fenêtre, et aucune des trois zones n'a de barre horizontale.
+  * cybermatériel : 12 sections dans l'ordre en grille de 3 colonnes, toutes inactives au départ (« + » désactivé, emplacements libres grisés) ; total d'humanité au-dessus ; cocher active « + » ; un implant ajouté s'affiche avec nom, « −7 HUM » et description, met à jour « 1/4 » et le total, est enregistré, et désactive la case ; pop-up annulée → rien ; section pleine → « + » désactivé ; « − » demande confirmation, retire en gardant l'ordre, et la case redevient décochable une fois la section vide ; dans la pop-up, OK désactivé tant que le nom est vide, perte d'humanité 0–100 ;
+  * passer d'un onglet à l'autre ne change pas la taille de la fenêtre, et aucune des quatre zones n'a de barre horizontale.
 
 ## Critères de réussite de la v1
 
@@ -674,10 +734,11 @@ Si le total est inférieur ou égal à 13 : `Manqué (DV 13).`
 * Une attaque au fusil d'assaut affiche le détail du jet et les portées touchées et manquées, conformes à la table. Cocher « Viser » ajoute `- 8(Visée)` au détail. Le tir automatique consomme 10 munitions et indique un multiplicateur par tranche touchée.
 * Les armes et leurs munitions sont retrouvées après redémarrage ; un personnage au format v2 s'ouvre sans perte.
 * Dans l'onglet « Inventaire », on peut ajouter un objet avec un titre et une description multiligne, annuler un ajout sans rien créer, retrouver les objets après redémarrage, puis les supprimer avec « − ». On peut saisir ses eddies et son loyer en bas de page et les retrouver après redémarrage. Un personnage au format v3 s'ouvre sans perte.
+* Dans l'onglet « Cybermatériel », on peut installer un cyberbras droit, y ajouter jusqu'à 4 implants avec leur perte d'humanité, voir le total se mettre à jour, retrouver le tout après redémarrage, retirer les implants puis désinstaller le cyberbras (impossible tant qu'il contient des implants).
 
 ## Hors périmètre (v1)
 
-* Points de vie, humanité, armure, cyberware. Historique des transactions, paiement automatique du loyer, dettes. Inventaire structuré (quantités, poids, prix, catalogue d'équipement), modification et réordonnancement des objets. Application automatique des dégâts.
+* Points de vie, humanité (au-delà du total de perte d'humanité des implants), armure. Catalogue d'implants, coût et règles d'installation du cybermatériel, cyberpsychose, modification des implants. Historique des transactions, paiement automatique du loyer, dettes. Inventaire structuré (quantités, poids, prix, catalogue d'équipement), modification et réordonnancement des objets. Application automatique des dégâts.
 * Armes exotiques, armes des suppléments, variantes nommées (modèles de fabricants). Qualité des armes (médiocre, excellente) et accessoires (lunette, chargeur étendu, etc.). Types de munitions (perforantes, incendiaires, etc.), flèches et leur décompte. Grenades lancées à la main et explosifs. Réordonnancement des armes.
 * Suivi des attaques par round (CdT) et de l'esquive. Arts martiaux et bagarre restent des compétences, pas des armes.
 * Sous-compétences pour Arts martiaux. Réordonnancement des sous-compétences (glisser-déposer, flèches). Langue « Streetslang » gratuite à la création.
