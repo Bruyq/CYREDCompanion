@@ -47,6 +47,7 @@ add_library(cyred_ui STATIC
     src/ui/WheelGuard.h            src/ui/WheelGuard.cpp
     src/ui/InventoryItemDialog.h   src/ui/InventoryItemDialog.cpp
     src/ui/ImplantDialog.h         src/ui/ImplantDialog.cpp
+    src/ui/StatPairEditor.h        src/ui/StatPairEditor.cpp
 )
 set_target_properties(cyred_ui PROPERTIES AUTOUIC ON AUTOMOC ON)
 target_link_libraries(cyred_ui PUBLIC cyred_core Qt6::Widgets PRIVATE cyred_warnings)

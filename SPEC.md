@@ -406,7 +406,7 @@ Mise en page inspirée de la fiche papier de Cyberpunk RED. Disposition vertical
    | Ligne 1 | INT    | REF    | DEX    | TECH   | COOL   |
    | Ligne 2 | WILL   | LUCK   | MOVE   | BODY   | EMP    |
 
-   Chaque cellule contient le libellé « Nom (CODE) » puis un `QSpinBox` 0–10, centré verticalement. LUCK et EMP ont deux `QSpinBox` empilés, chacun précédé de son libellé court : « Actuelle » et « Initiale ».
+   Chaque cellule contient le libellé « Nom (CODE) » puis un `QSpinBox` 0–10, centré verticalement. LUCK et EMP utilisent le contrôle `StatPairEditor`, sur une seule ligne : « Actuelle : » [valeur actuelle][▲▼] « Initiale : » [valeur initiale][▲▼]. Chaque champ (sans boutons intégrés) est suivi à sa droite de deux boutons flèche haut/bas superposés verticalement (±1, désactivés aux bornes 0 / 10). Les deux valeurs sont indépendantes : la valeur actuelle peut dépasser la valeur initiale.
 3. **Compétences, armes, inventaire et cybermatériel** : un `QTabWidget` (`skillsTabs`) qui prend toute la hauteur restante (facteur d'étirement 1), avec quatre onglets dans cet ordre :
    * **« Compétences »** : les compétences (voir plus bas) dans une `QScrollArea` (`widgetResizable`) ;
    * **« Armes »** : la page des armes (voir « Onglet Armes »), elle aussi dans une `QScrollArea` (`widgetResizable`) ;

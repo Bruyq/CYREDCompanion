@@ -7,6 +7,7 @@
 #include "core/WeaponAttack.h"
 #include "ui/ImplantDialog.h"
 #include "ui/InventoryItemDialog.h"
+#include "ui/StatPairEditor.h"
 #include "ui/WheelGuard.h"
 
 #include <QCheckBox>
@@ -230,38 +231,33 @@ void CharacterSheetWindow::buildStats()
         auto *label = new QLabel(labelWithCode(info.nameFr, stat), ui->statsGroup);
         cell->addWidget(label);
 
-        auto *current = makeValueSpin(m_character.stat(stat), ui->statsGroup);
-        current->setObjectName(u"stat_%1"_s.arg(info.code));
-        connect(current, &QSpinBox::valueChanged, this, [this, stat](int v) {
-            m_character.setStat(stat, v);
-            save();
-        });
-
+        QSpinBox *current = nullptr;
+        QWidget *editor = nullptr;
         if (Character::hasInitialValue(stat)) {
-            auto *initial = makeValueSpin(m_character.statInitial(stat), ui->statsGroup);
-            initial->setObjectName(u"stat_%1_initial"_s.arg(info.code));
+            auto *pair = new StatPairEditor(info.code.toString(), m_character.stat(stat),
+                                            m_character.statInitial(stat), ui->statsGroup);
+            current = pair->currentSpin();
+            QSpinBox *initial = pair->initialSpin();
+            m_wheelGuard->protect(current);
+            m_wheelGuard->protect(initial);
             connect(initial, &QSpinBox::valueChanged, this, [this, stat](int v) {
                 m_character.setStatInitial(stat, v);
                 save();
             });
-            auto *pair = new QGridLayout;
-            auto *currentLabel = new QLabel(u"Actuelle"_s, ui->statsGroup);
-            auto *initialLabel = new QLabel(u"Initiale"_s, ui->statsGroup);
-            currentLabel->setBuddy(current);
-            initialLabel->setBuddy(initial);
-            pair->addWidget(currentLabel, 0, 0);
-            pair->addWidget(current, 0, 1);
-            pair->addWidget(initialLabel, 1, 0);
-            pair->addWidget(initial, 1, 1);
-            pair->setColumnStretch(1, 1);
-            cell->addLayout(pair);
-            label->setBuddy(current);
+            editor = pair;
         } else {
-            label->setBuddy(current);
-            cell->addStretch(1);
-            cell->addWidget(current);
-            cell->addStretch(1);
+            current = makeValueSpin(m_character.stat(stat), ui->statsGroup);
+            current->setObjectName(u"stat_%1"_s.arg(info.code));
+            editor = current;
         }
+        connect(current, &QSpinBox::valueChanged, this, [this, stat](int v) {
+            m_character.setStat(stat, v);
+            save();
+        });
+        label->setBuddy(current);
+        cell->addStretch(1);
+        cell->addWidget(editor);
+        cell->addStretch(1);
         ui->statsLayout->addLayout(cell, row, col);
         widestCell = std::max(widestCell, cell->minimumSize().width());
     }

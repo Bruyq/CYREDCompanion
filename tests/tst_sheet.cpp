@@ -262,6 +262,62 @@ private slots:
         QCOMPARE(loaded->statInitial(Stat::LUCK), 6);
     }
 
+    void luckEmpArrowButtons()
+    {
+        for (const QString &code : {u"LUCK"_s, u"EMP"_s}) {
+            for (const QString &name : {u"stat_"_s + code, u"stat_"_s + code + u"_initial"_s}) {
+                auto *spin = window()->findChild<QSpinBox *>(name);
+                auto *up = window()->findChild<QToolButton *>(name + u"_up"_s);
+                auto *down = window()->findChild<QToolButton *>(name + u"_down"_s);
+                QVERIFY(spin && up && down);
+                QCOMPARE(spin->buttonSymbols(), QAbstractSpinBox::NoButtons);
+                // Arrows stacked vertically, on the right of the field.
+                QVERIFY(up->y() < down->y());
+                QCOMPARE(up->x(), down->x());
+                QVERIFY(up->x() > spin->x());
+            }
+            // Layout: « Actuelle » field on the left of the « Initiale » one.
+            QVERIFY(window()->findChild<QSpinBox *>(u"stat_"_s + code)->x()
+                    < window()->findChild<QSpinBox *>(u"stat_"_s + code + u"_initial"_s)->x());
+        }
+
+        auto *current = window()->findChild<QSpinBox *>(u"stat_LUCK"_s);
+        auto *initial = window()->findChild<QSpinBox *>(u"stat_LUCK_initial"_s);
+        auto *curUp = window()->findChild<QToolButton *>(u"stat_LUCK_up"_s);
+        auto *curDown = window()->findChild<QToolButton *>(u"stat_LUCK_down"_s);
+        auto *iniUp = window()->findChild<QToolButton *>(u"stat_LUCK_initial_up"_s);
+        auto *iniDown = window()->findChild<QToolButton *>(u"stat_LUCK_initial_down"_s);
+
+        // New character: everything at 0, down arrows disabled.
+        QVERIFY(!curDown->isEnabled());
+        QVERIFY(!iniDown->isEnabled());
+
+        clickVisible(curUp);
+        clickVisible(curUp);
+        clickVisible(iniUp);
+        QCOMPARE(current->value(), 2);
+        QCOMPARE(initial->value(), 1);
+        QCOMPARE(window()->character().stat(Stat::LUCK), 2);
+        QCOMPARE(window()->character().statInitial(Stat::LUCK), 1);
+        clickVisible(curDown);
+        QCOMPARE(window()->character().stat(Stat::LUCK), 1);
+
+        // The current value may exceed the initial one.
+        current->setValue(8);
+        initial->setValue(5);
+        QCOMPARE(window()->character().stat(Stat::LUCK), 8);
+        QCOMPARE(window()->character().statInitial(Stat::LUCK), 5);
+        const auto loaded = m_repo->load(window()->character().id());
+        QCOMPARE(loaded->stat(Stat::LUCK), 8);
+        QCOMPARE(loaded->statInitial(Stat::LUCK), 5);
+
+        current->setValue(Character::kMaxValue);
+        QVERIFY(!curUp->isEnabled());
+        QVERIFY(curDown->isEnabled());
+        initial->setValue(Character::kMinValue);
+        QVERIFY(!iniDown->isEnabled());
+        QVERIFY(iniUp->isEnabled());
+    }
 
     void wheelDoesNotChangeValues()
     {
