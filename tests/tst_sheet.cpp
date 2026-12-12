@@ -1,5 +1,6 @@
 #include "core/CharacterRepository.h"
 #include "core/RollFormatter.h"
+#include "ui/ArrowSpinBox.h"
 #include "ui/CharacterSheetWindow.h"
 #include "ui/ImplantDialog.h"
 #include "ui/InventoryItemDialog.h"
@@ -274,7 +275,10 @@ private slots:
                 // Arrows stacked vertically, on the right of the field.
                 QVERIFY(up->y() < down->y());
                 QCOMPARE(up->x(), down->x());
-                QVERIFY(up->x() > spin->x());
+                const QWidget *edit = spin->findChild<QLineEdit *>();
+                QVERIFY(edit);
+                QVERIFY(up->mapTo(window(), QPoint()).x()
+                        > edit->mapTo(window(), QPoint(edit->width() - 1, 0)).x());
             }
             // Layout: « Actuelle » field on the left of the « Initiale » one.
             QVERIFY(window()->findChild<QSpinBox *>(u"stat_"_s + code)->x()
@@ -317,6 +321,32 @@ private slots:
         initial->setValue(Character::kMinValue);
         QVERIFY(!iniDown->isEnabled());
         QVERIFY(iniUp->isEnabled());
+    }
+
+    void everySpinBoxHasVerticalArrows()
+    {
+        clickVisible(window()->findChild<QToolButton *>(u"addSubSkill_language"_s));
+        flushDeletes();
+        QVERIFY(window()->findChild<QSpinBox *>(u"subSkillLevel"_s));
+
+        const QList<QSpinBox *> spins = window()->findChildren<QSpinBox *>();
+        QVERIFY(spins.size() > 20); // header, stats, skills, sub-skill, finances
+        for (QSpinBox *spin : spins)
+            QVERIFY2(qobject_cast<ArrowSpinBox *>(spin), qPrintable(spin->objectName()));
+        QVERIFY(qobject_cast<ArrowSpinBox *>(window()->findChild<QSpinBox *>(u"rankSpin"_s)));
+        QVERIFY(qobject_cast<ArrowSpinBox *>(window()->findChild<QSpinBox *>(u"eddiesSpin"_s)));
+
+        ImplantDialog dialog(u"Cyberbras droit"_s);
+        QVERIFY(qobject_cast<ArrowSpinBox *>(dialog.findChild<QSpinBox *>(u"implantHumanityLoss"_s)));
+    }
+
+    void wheelOnArrowDoesNotChangeValue()
+    {
+        auto *spin = qobject_cast<ArrowSpinBox *>(window()->findChild<QSpinBox *>(u"stat_INT"_s));
+        QVERIFY(spin);
+        sendWheel(spin->upButton(), 120);
+        sendWheel(spin->downButton(), -120);
+        QCOMPARE(spin->value(), 5);
     }
 
     void wheelDoesNotChangeValues()

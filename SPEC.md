@@ -37,6 +37,8 @@ cyberpunk-red/
 │   │   ├── CharacterSelectDialog.h/.cpp/.ui  # fenêtre initiale
 │   │   ├── CharacterSheetWindow.h/.cpp/.ui   # fenêtre principale d'édition
 │   │   ├── WheelGuard.h/.cpp                 # filtre d'événements anti-molette pour QSpinBox / QComboBox
+│   │   ├── ArrowSpinBox.h/.cpp               # QSpinBox à flèches ▲▼ superposées, utilisé par tous les champs numériques
+│   │   ├── StatPairEditor.h/.cpp             # valeurs actuelle + initiale de LUCK / EMP
 │   │   └── RollResultDialog.h/.cpp           # pop-up de résultat (ou QMessageBox)
 │   └── main.cpp
 └── tests/
@@ -397,7 +399,7 @@ Mise en page inspirée de la fiche papier de Cyberpunk RED. Disposition vertical
    * **Nom** : `QLineEdit` éditable (renommage, même contrôle d'unicité ; en cas de conflit, le nom précédent est restauré avec un message).
    * **Classe** : `QComboBox` avec les 10 classes.
    * **Capacité de rôle** : bouton dont le libellé est le nom de la capacité de la classe choisie. Le libellé change automatiquement quand la classe change ; il n'est pas éditable.
-   * **Rang** : `QSpinBox` 0–10 à côté de la capacité.
+   * **Rang** : `ArrowSpinBox` 0–10 à côté de la capacité.
    * **Initiative** : bouton.
 2. **Caractéristiques** : bloc fixe, il ne défile pas. Grille `QGridLayout` de 2 lignes × 5 colonnes de même largeur :
 
@@ -406,7 +408,7 @@ Mise en page inspirée de la fiche papier de Cyberpunk RED. Disposition vertical
    | Ligne 1 | INT    | REF    | DEX    | TECH   | COOL   |
    | Ligne 2 | WILL   | LUCK   | MOVE   | BODY   | EMP    |
 
-   Chaque cellule contient le libellé « Nom (CODE) » puis un `QSpinBox` 0–10, centré verticalement. LUCK et EMP utilisent le contrôle `StatPairEditor`, sur une seule ligne : « Actuelle : » [valeur actuelle][▲▼] « Initiale : » [valeur initiale][▲▼]. Chaque champ (sans boutons intégrés) est suivi à sa droite de deux boutons flèche haut/bas superposés verticalement (±1, désactivés aux bornes 0 / 10). Les deux valeurs sont indépendantes : la valeur actuelle peut dépasser la valeur initiale.
+   Chaque cellule contient le libellé « Nom (CODE) » puis un `ArrowSpinBox` 0–10, centré verticalement. LUCK et EMP utilisent le contrôle `StatPairEditor`, sur une seule ligne : « Actuelle : » [valeur actuelle][▲▼] « Initiale : » [valeur initiale][▲▼]. Chaque champ est un `ArrowSpinBox` (voir « Champs numériques »). Les deux valeurs sont indépendantes : la valeur actuelle peut dépasser la valeur initiale.
 3. **Compétences, armes, inventaire et cybermatériel** : un `QTabWidget` (`skillsTabs`) qui prend toute la hauteur restante (facteur d'étirement 1), avec quatre onglets dans cet ordre :
    * **« Compétences »** : les compétences (voir plus bas) dans une `QScrollArea` (`widgetResizable`) ;
    * **« Armes »** : la page des armes (voir « Onglet Armes »), elle aussi dans une `QScrollArea` (`widgetResizable`) ;
@@ -432,7 +434,7 @@ Mise en page inspirée de la fiche papier de Cyberpunk RED. Disposition vertical
 * Elles sont réparties dans **3 colonnes indépendantes** : trois `QVBoxLayout` côte à côte, chacun terminé par un `addStretch()`. Ce n'est pas une grille : les sections ne sont pas alignées d'une colonne à l'autre.
 * **Répartition** : `splitIntoColumns` (`core/ColumnSplit`) est une fonction pure. Elle reçoit la hauteur de chaque section, comptée en lignes (1 pour le titre, 1 par compétence, 1 par sous-compétence existante), et renvoie l'indice de colonne de chaque section. Parmi tous les découpages contigus, elle retient celui qui minimise la colonne la plus haute, puis l'écart entre la plus haute et la plus basse. Une section n'est jamais coupée. Aucune colonne n'est vide s'il y a au moins 3 sections.
 * La répartition est calculée **une fois, à l'ouverture de la fiche**. Ajouter ou supprimer une sous-compétence modifie la section sur place, sans redistribuer les sections. La fiche suivante rééquilibre les colonnes.
-* **Compétence simple** : un bouton « Nom (CODE) » qui lance le jet, puis un `QSpinBox` 0–10 pour le niveau.
+* **Compétence simple** : un bouton « Nom (CODE) » qui lance le jet, puis un `ArrowSpinBox` 0–10 pour le niveau.
 * **Compétence mère** (Langue, Science, Expert local, Instrument) :
   * un libellé « Nom (CODE) » **non cliquable** (`QLabel`), qui ne lance aucun jet, et pas de `QSpinBox` ;
   * à la place du `QSpinBox`, un bouton **« + »** (`QToolButton`, de la largeur d'un `QSpinBox` pour garder l'alignement). Il ajoute une sous-compétence vide **sous la mère, après ses sous-compétences existantes**, et donne le focus clavier au champ du nom ;
@@ -440,7 +442,7 @@ Mise en page inspirée de la fiche papier de Cyberpunk RED. Disposition vertical
     1. un retrait d'environ deux largeurs de caractère (`QFontMetrics`) ;
     2. un `QLineEdit` pour le nom, avec le texte indicatif « Nom… ». Il prend l'espace disponible ;
     3. un bouton **« − »** (`QToolButton`) ;
-    4. un `QSpinBox` 0–10 pour le niveau (mêmes règles que les autres) ;
+    4. un `ArrowSpinBox` 0–10 pour le niveau (mêmes règles que les autres) ;
     5. un bouton **« Jet »** (`QToolButton`, infobulle « Lancer le dé »).
   * Le nom est enregistré sur `editingFinished` (perte de focus ou Entrée), puis la sauvegarde automatique se déclenche.
   * **Clic sur « − »** : si la sous-compétence a un nom non vide ou un niveau supérieur à 0, une confirmation est demandée : « Supprimer la sous-compétence Langue (Japonais) ? » (`QMessageBox::question`, Oui / Non, Non par défaut ; la fonction de confirmation est injectable via `setConfirmHandler` pour les tests). Une sous-compétence vide est supprimée sans confirmation. Après suppression, les autres sous-compétences gardent leur ordre, la sauvegarde se déclenche et la largeur minimale de la zone est recalculée.
@@ -491,7 +493,7 @@ Les champs non éditables sont des `QLineEdit` en `readOnly` avec `Qt::NoFocus` 
   * « Eddies : » (`eddiesSpin`) : l'argent disponible ;
   * « Loyer mensuel : » (`rentSpin`) : le montant à payer chaque mois.
 
-  Ce sont des `QSpinBox` de 0 à 999 999 999, suffixe « eb », séparateurs de milliers affichés, protégés par `WheelGuard`. Toute modification est enregistrée. Aucun calcul automatique (le loyer n'est jamais déduit des eddies).
+  Ce sont des `ArrowSpinBox` de 0 à 999 999 999, suffixe « eb », séparateurs de milliers affichés, protégés par `WheelGuard`. Toute modification est enregistrée. Aucun calcul automatique (le loyer n'est jamais déduit des eddies).
 
 #### Onglet Cybermatériel
 
@@ -501,15 +503,21 @@ Les champs non éditables sont des `QLineEdit` en `readOnly` avec `Qt::NoFocus` 
   * une ligne par emplacement : pour chaque implant, dans l'ordre d'ajout, un bouton **« − »**, le **nom** (retour à la ligne automatique) et la **perte d'humanité** alignée à droite (« −7 HUM », infobulle « Perte d'humanité »), puis, si elle n'est pas vide, la **description** sous le nom, en gris ; puis « Emplacement libre » en gris pour chaque emplacement restant.
 * **Pièce mère non installée** : les emplacements sont affichés grisés (désactivés) et « + » est désactivé (infobulle « Installez d'abord la pièce mère »).
 * **Cocher** la case installe la pièce mère : « + » devient actif s'il reste un emplacement. **Décocher** n'est possible que si la section ne contient aucun implant : tant qu'elle en contient, la case est désactivée (infobulle « Retirez d'abord les implants de cette section »).
-* **« + »** ouvre une pop-up modale « Ajouter un implant — <pièce mère> » (`ImplantDialog`) : « Nom : » (`QLineEdit`, obligatoire), « Perte d'humanité : » (`QSpinBox` 0–100), « Description : » (`QPlainTextEdit` multiligne, facultative), puis OK / Annuler. OK est désactivé tant que le nom est vide ou blanc. À la validation, l'implant est ajouté dans le premier emplacement libre (nom sans espaces aux extrémités, description sans espaces ni lignes vides finales) ; si la pop-up est annulée, **rien n'est créé**. « + » est désactivé quand tous les emplacements sont occupés (infobulle « Tous les emplacements sont occupés »). La pop-up est injectable via `setImplantEditor` pour les tests.
+* **« + »** ouvre une pop-up modale « Ajouter un implant — <pièce mère> » (`ImplantDialog`) : « Nom : » (`QLineEdit`, obligatoire), « Perte d'humanité : » (`ArrowSpinBox` 0–100), « Description : » (`QPlainTextEdit` multiligne, facultative), puis OK / Annuler. OK est désactivé tant que le nom est vide ou blanc. À la validation, l'implant est ajouté dans le premier emplacement libre (nom sans espaces aux extrémités, description sans espaces ni lignes vides finales) ; si la pop-up est annulée, **rien n'est créé**. « + » est désactivé quand tous les emplacements sont occupés (infobulle « Tous les emplacements sont occupés »). La pop-up est injectable via `setImplantEditor` pour les tests.
 * **« − »** demande toujours confirmation : « Retirer l'implant Lance-grappin de Cyberbras droit ? » (même fonction injectable, `setConfirmHandler`). Après retrait, les autres implants gardent leur ordre.
 * Toute modification est enregistrée. Les implants ne sont pas modifiables après création (les retirer puis les recréer).
+
+#### Champs numériques (`ArrowSpinBox`)
+
+* Tous les champs numériques de l'application (rang, caractéristiques, valeurs actuelle et initiale de LUCK / EMP, niveaux de compétence et de sous-compétence, eddies, loyer, perte d'humanité d'un implant) sont des `ArrowSpinBox`, une sous-classe de `QSpinBox`. On ne crée jamais de `QSpinBox` nu.
+* Les boutons du style sont masqués (`NoButtons`). À droite du champ, deux boutons flèche (`QToolButton`, ▲ au-dessus de ▼) sont **superposés verticalement** et occupent toute la hauteur. Chacun fait ±1, se répète si on le maintient enfoncé et ne prend pas le focus. Une flèche est désactivée quand le pas correspondant est impossible (borne atteinte, champ en lecture seule).
+* Les flèches sont des enfants du champ : la molette au-dessus d'elles remonte au champ et reste bloquée par `WheelGuard`.
 
 #### Molette de la souris
 
 * La molette ne modifie **jamais** la valeur d'un `QSpinBox` (caractéristiques, rang, niveaux de compétence et de sous-compétence, eddies, loyer), ni la sélection d'une `QComboBox` (classe, liste d'ajout d'arme, mode de tir), que le champ ait le focus ou non.
 * La mise en œuvre est un seul filtre d'événements réutilisable, `WheelGuard`. Il est installé sur chaque `QSpinBox` et chaque `QComboBox` à leur création (y compris pour les sous-compétences et les armes ajoutées), qui passent en `Qt::StrongFocus`. Il intercepte `QEvent::Wheel` et l'envoie au viewport de la `QScrollArea` parente s'il y en a une : la liste des compétences ou des armes défile normalement au-dessus d'un champ. Dans les blocs fixes, l'événement est ignoré.
-* Le clavier (flèches, saisie) et les flèches des `QSpinBox` restent actifs.
+* Le clavier (flèches, saisie) et les boutons flèche des `ArrowSpinBox` restent actifs.
 
 #### Perte de focus au clic dans le vide
 

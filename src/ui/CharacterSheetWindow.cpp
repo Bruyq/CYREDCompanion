@@ -5,6 +5,7 @@
 #include "core/ColumnSplit.h"
 #include "core/RollFormatter.h"
 #include "core/WeaponAttack.h"
+#include "ui/ArrowSpinBox.h"
 #include "ui/ImplantDialog.h"
 #include "ui/InventoryItemDialog.h"
 #include "ui/StatPairEditor.h"
@@ -173,7 +174,7 @@ CharacterSheetWindow::~CharacterSheetWindow()
 
 QSpinBox *CharacterSheetWindow::makeValueSpin(int value, QWidget *parent)
 {
-    auto *spin = new QSpinBox(parent);
+    auto *spin = new ArrowSpinBox(parent);
     spin->setRange(Character::kMinValue, Character::kMaxValue);
     spin->setValue(value);
     m_wheelGuard->protect(spin);
@@ -273,7 +274,7 @@ QWidget *CharacterSheetWindow::buildSkillSection(const SkillCategoryInfo &catego
     auto *group = new QGroupBox(category.nameFr.toString(), parent);
     auto *layout = new QGridLayout(group);
     layout->setColumnStretch(0, 1);
-    const int spinWidth = QSpinBox().sizeHint().width();
+    const int spinWidth = ArrowSpinBox().sizeHint().width();
     int row = 0;
     for (std::size_t i = 0; i < kSkillCount; ++i) {
         const SkillInfo &skill = kSkills[i];
@@ -488,7 +489,7 @@ void CharacterSheetWindow::updateScrollMinimumSize(QScrollArea *scroll)
     scroll->setMinimumWidth(contentWidth + scrollBar + frame);
 
     const int spacing = scroll->widget()->layout() ? scroll->widget()->layout()->spacing() : 0;
-    const int rowHeight = QSpinBox().sizeHint().height() + std::max(0, spacing);
+    const int rowHeight = ArrowSpinBox().sizeHint().height() + std::max(0, spacing);
     scroll->setMinimumHeight(kMinVisibleSkillRows * rowHeight + frame);
 }
 
@@ -814,7 +815,7 @@ void CharacterSheetWindow::buildInventory()
     auto *form = new QFormLayout(finances);
     form->setFieldGrowthPolicy(QFormLayout::FieldsStayAtSizeHint);
     const auto makeMoneySpin = [this, finances](int value, const QString &objectName) {
-        auto *spin = new QSpinBox(finances);
+        auto *spin = new ArrowSpinBox(finances);
         spin->setObjectName(objectName);
         spin->setRange(0, Character::kMaxMoney);
         spin->setSuffix(u" eb"_s);

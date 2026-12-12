@@ -1,5 +1,7 @@
 #include "ui/ImplantDialog.h"
 
+#include "ui/ArrowSpinBox.h"
+
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QLineEdit>
@@ -12,7 +14,7 @@ using namespace Qt::StringLiterals;
 ImplantDialog::ImplantDialog(const QString &sectionName, QWidget *parent)
     : QDialog(parent)
     , m_name(new QLineEdit(this))
-    , m_humanityLoss(new QSpinBox(this))
+    , m_humanityLoss(new ArrowSpinBox(this))
     , m_description(new QPlainTextEdit(this))
     , m_buttons(new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this))
 {

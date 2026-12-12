@@ -70,7 +70,7 @@
         </widget>
        </item>
        <item row="1" column="3">
-        <widget class="QSpinBox" name="rankSpin">
+        <widget class="ArrowSpinBox" name="rankSpin">
          <property name="maximum">
           <number>10</number>
          </property>
@@ -263,6 +263,13 @@
    </layout>
   </widget>
  </widget>
+ <customwidgets>
+  <customwidget>
+   <class>ArrowSpinBox</class>
+   <extends>QSpinBox</extends>
+   <header>ui/ArrowSpinBox.h</header>
+  </customwidget>
+ </customwidgets>
  <resources/>
  <connections/>
 </ui>
