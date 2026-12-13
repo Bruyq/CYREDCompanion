@@ -34,8 +34,9 @@ cyberpunk-red/
 │   │   ├── WeaponCatalog.h/.cpp      # catalogue des armes, tranches et tables de portée
 │   │   └── WeaponAttack.h/.cpp       # règles des armes (munitions, visée, portées touchées, blessure critique)
 │   ├── ui/            # bibliothèque statique cyred_ui (Qt Widgets), liée par l'application et les tests d'interface
-│   │   ├── CharacterSelectDialog.h/.cpp/.ui  # fenêtre initiale
-│   │   ├── CharacterSheetWindow.h/.cpp/.ui   # fenêtre principale d'édition
+│   │   ├── MainFrame.h/.cpp                  # fenêtre principale : menu Fichier + une fiche par onglet
+│   │   ├── CharacterSelectDialog.h/.cpp/.ui  # dialogue de sélection (modal)
+│   │   ├── CharacterSheetWindow.h/.cpp/.ui   # fiche d'édition, affichée dans un onglet
 │   │   ├── WheelGuard.h/.cpp                 # filtre d'événements anti-molette pour QSpinBox / QComboBox
 │   │   ├── ArrowSpinBox.h/.cpp               # QSpinBox à flèches ▲▼ superposées, utilisé par tous les champs numériques
 │   │   ├── StatPairEditor.h/.cpp             # valeurs actuelle + initiale de LUCK / EMP
@@ -381,6 +382,16 @@ Toutes les valeurs sont bornées à \[0, 10] par le modèle lui-même (un setter
 
 ## Écrans
 
+### 0\. Fenêtre principale (`MainFrame`)
+
+* Ouverte **maximisée** au démarrage ; c'est la seule fenêtre de l'application. La fermer (croix de la fenêtre ou **Fichier › Quitter**) quitte l'application, après avoir fermé (et donc sauvegardé) toutes les fiches ouvertes.
+* Barre de menus avec un unique menu **« Fichier »** :
+  * **« Créer un personnage… »** (Ctrl+N) : demande le nom dans une boîte de saisie. Annuler ne crée rien ; un nom vide ou déjà pris affiche le message d'erreur et redemande le nom. En cas de succès, la fiche s'ouvre dans un nouvel onglet.
+  * **« Sélectionner un personnage… »** (Ctrl+O) : ouvre la fenêtre de sélection en **modal** (la fenêtre principale reste visible mais inaccessible tant que le dialogue est ouvert). Le personnage choisi (ou créé) s'ouvre dans un onglet et le dialogue se ferme.
+  * **« Quitter »** (Ctrl+Q) : ferme l'application.
+* Zone centrale : un `QTabWidget`, un onglet par fiche ouverte (plusieurs fiches simultanées), dont le titre est le **nom du personnage** (mis à jour au renommage). Chaque onglet a une **croix** qui ferme la fiche (avec sauvegarde). Les onglets peuvent être réordonnés. Sans fiche ouverte, la zone est vide.
+* Ouvrir un personnage dont la fiche est déjà ouverte active simplement son onglet.
+
 ### 1\. Fenêtre de sélection (`CharacterSelectDialog`)
 
 * Liste des personnages existants, triée par nom.
@@ -388,7 +399,8 @@ Toutes les valeurs sont bornées à \[0, 10] par le modèle lui-même (un setter
 * Bouton **Ouvrir** (et double-clic sur un élément) : ouvre la fiche du personnage sélectionné.
 * Bouton **Supprimer** : demande confirmation (« Supprimer définitivement <nom> ? ») puis supprime le fichier.
 * **Ouvrir** et **Supprimer** sont désactivés tant qu'aucun personnage n'est sélectionné.
-* À l'ouverture d'une fiche, cette fenêtre se ferme ; fermer la fiche la rouvre.
+* **Supprimer** est refusé (« Fermez d'abord la fiche de <nom>. ») si la fiche du personnage est ouverte dans un onglet.
+* À l'ouverture (ou la création) d'un personnage, ce dialogue se ferme et la fiche s'ouvre dans un onglet de la fenêtre principale.
 
 ### 2\. Fiche de personnage (`CharacterSheetWindow`)
 

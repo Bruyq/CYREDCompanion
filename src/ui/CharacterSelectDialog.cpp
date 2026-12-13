@@ -83,6 +83,11 @@ void CharacterSelectDialog::deleteSelected()
     if (id.isNull())
         return;
     const QString name = ui->characterList->selectedItems().first()->text();
+    if (m_isOpen && m_isOpen(id)) {
+        QMessageBox::information(this, u"Suppression impossible"_s,
+                                 u"Fermez d'abord la fiche de %1."_s.arg(name));
+        return;
+    }
     const auto answer = QMessageBox::question(this, u"Supprimer"_s,
                                               u"Supprimer définitivement %1 ?"_s.arg(name));
     if (answer != QMessageBox::Yes)

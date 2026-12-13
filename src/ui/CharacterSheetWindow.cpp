@@ -1152,6 +1152,7 @@ void CharacterSheetWindow::commitName()
     }
     ui->nameEdit->setText(m_character.name());
     setWindowTitle(u"%1 — Cyberpunk RED"_s.arg(m_character.name()));
+    emit nameChanged(m_character.name());
 }
 
 void CharacterSheetWindow::save()
@@ -1174,5 +1175,4 @@ void CharacterSheetWindow::closeEvent(QCloseEvent *event)
         emit edit->editingFinished();
     save();
     event->accept();
-    emit closed();
 }

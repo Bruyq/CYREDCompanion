@@ -3,6 +3,8 @@
 #include <QDialog>
 #include <QUuid>
 
+#include <functional>
+
 namespace Ui { class CharacterSelectDialog; }
 namespace cyred { class CharacterRepository; }
 
@@ -15,6 +17,8 @@ public:
     ~CharacterSelectDialog() override;
 
     void refresh();
+    // Tells whether a character's sheet is open; an open character cannot be deleted.
+    void setOpenCheck(std::function<bool(const QUuid &id)> check) { m_isOpen = std::move(check); }
 
 signals:
     void characterChosen(const QUuid &id);
@@ -28,4 +32,5 @@ private:
 
     Ui::CharacterSelectDialog *ui;
     const cyred::CharacterRepository &m_repo;
+    std::function<bool(const QUuid &id)> m_isOpen;
 };

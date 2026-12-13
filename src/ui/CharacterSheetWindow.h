@@ -51,7 +51,8 @@ public:
     void setImplantEditor(ImplantEditor editor) { m_editImplant = std::move(editor); }
 
 signals:
-    void closed();
+    // Emitted after a successful rename from the name field.
+    void nameChanged(const QString &name);
 
 protected:
     void closeEvent(QCloseEvent *event) override;
