@@ -4,6 +4,9 @@
 #include "ui/CharacterSheetWindow.h"
 #include "ui/ImplantDialog.h"
 #include "ui/InventoryItemDialog.h"
+#include "ui/EditableLabel.h"
+#include "ui/StoryDialog.h"
+#include "ui/StoryWidget.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -21,6 +24,7 @@
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTextEdit>
 #include <QToolButton>
 #include <QWheelEvent>
 
@@ -79,6 +83,9 @@ private:
     int m_editorCalls = 0;
     std::optional<Implant> m_nextImplant; // returned by the injected implant editor
     QList<std::size_t> m_implantEditorSections;
+    std::optional<Story> m_nextStory; // returned by the injected story editor
+    int m_storyEditorCalls = 0;
+    QStringList m_warnings;
 
     CharacterSheetWindow *window() { return m_window.get(); }
 
@@ -165,6 +172,58 @@ private:
         return titles;
     }
 
+    void showStoriesTab()
+    {
+        auto *tabs = m_window->findChild<QTabWidget *>(u"skillsTabs"_s);
+        QVERIFY(tabs);
+        tabs->setCurrentIndex(4);
+        QCoreApplication::processEvents();
+    }
+
+    void addStory(const QString &title, const QString &description)
+    {
+        showStoriesTab();
+        m_nextStory = Story{title, description};
+        clickVisible(m_window->findChild<QPushButton *>(u"addStory"_s));
+        flushDeletes();
+    }
+
+    // Story widgets currently shown, in display order.
+    QList<StoryWidget *> stories()
+    {
+        return weaponWidgets<StoryWidget>(u"storiesList"_s, u"story"_s);
+    }
+
+    QStringList storyTitles()
+    {
+        QStringList titles;
+        for (StoryWidget *story : stories())
+            titles << story->titleEdit()->label()->text();
+        return titles;
+    }
+
+    // Clicks the label of `field`, types `text` in its editor and validates.
+    void editInPlace(EditableLabel *field, const QString &text)
+    {
+        QVERIFY(field);
+        clickVisible(field->label());
+        QVERIFY(field->isEditing());
+        QVERIFY(field->editor()->isVisible());
+        QVERIFY(!field->label()->isVisible());
+        if (auto *line = qobject_cast<QLineEdit *>(field->editor())) {
+            line->setText(text);
+            QTest::keyClick(line, Qt::Key_Return);
+        } else {
+            auto *area = qobject_cast<QTextEdit *>(field->editor());
+            QVERIFY(area);
+            area->setPlainText(text);
+            QTest::keyClick(area, Qt::Key_Return, Qt::ControlModifier);
+        }
+        QCoreApplication::processEvents();
+        QVERIFY(!field->isEditing());
+        QVERIFY(field->label()->isVisible());
+    }
+
     QList<QWidget *> subRows(const QString &key)
     {
         auto *container = m_window->findChild<QWidget *>(u"subSkills_"_s + key);
@@ -209,6 +268,14 @@ private slots:
             m_implantEditorSections.append(section);
             return m_nextImplant;
         });
+        m_nextStory.reset();
+        m_storyEditorCalls = 0;
+        m_warnings.clear();
+        m_window->setStoryEditor([this] {
+            ++m_storyEditorCalls;
+            return m_nextStory;
+        });
+        m_window->setWarningHandler([this](const QString &, const QString &text) { m_warnings << text; });
         m_window->show();
         QVERIFY(QTest::qWaitForWindowExposed(m_window.get()));
     }
@@ -229,16 +296,18 @@ private slots:
         QVERIFY(header->geometry().bottom() < stats->geometry().top());
         QVERIFY(stats->geometry().bottom() < tabs->geometry().top());
         // Skills first, then weapons; skills shown at opening.
-        QCOMPARE(tabs->count(), 4);
+        QCOMPARE(tabs->count(), 5);
         QCOMPARE(tabs->tabText(0), u"Compétences"_s);
         QCOMPARE(tabs->tabText(1), u"Armes"_s);
         QCOMPARE(tabs->tabText(2), u"Inventaire"_s);
         QCOMPARE(tabs->tabText(3), u"Cybermatériel"_s);
+        QCOMPARE(tabs->tabText(4), u"Histoires"_s);
         QCOMPARE(tabs->currentIndex(), 0);
         QVERIFY(tabs->widget(0)->isAncestorOf(window()->findChild<QScrollArea *>(u"skillsScroll"_s)));
         QVERIFY(tabs->widget(1)->isAncestorOf(window()->findChild<QScrollArea *>(u"weaponsScroll"_s)));
         QVERIFY(tabs->widget(2)->isAncestorOf(window()->findChild<QScrollArea *>(u"inventoryScroll"_s)));
         QVERIFY(tabs->widget(3)->isAncestorOf(window()->findChild<QScrollArea *>(u"cyberwareScroll"_s)));
+        QVERIFY(tabs->widget(4)->isAncestorOf(window()->findChild<QScrollArea *>(u"storiesScroll"_s)));
 
         // Stats grid 2 x 5: INT..COOL on the first row, WILL..EMP on the second.
         auto *intSpin = window()->findChild<QSpinBox *>(u"stat_INT"_s);
@@ -724,13 +793,14 @@ private slots:
         window()->resize(window()->minimumSize());
         QCoreApplication::processEvents();
         const QSize size = window()->size();
-        for (const int page : {1, 0, 2, 3, 1, 3, 0}) {
+        for (const int page : {1, 0, 2, 3, 4, 1, 3, 4, 0}) {
             tabs->setCurrentIndex(page);
             QCoreApplication::processEvents();
             QCOMPARE(window()->size(), size);
         }
         // Both contents fit without a horizontal scroll bar.
-        for (const auto &name : {u"skillsScroll"_s, u"weaponsScroll"_s, u"inventoryScroll"_s, u"cyberwareScroll"_s}) {
+        for (const auto &name : {u"skillsScroll"_s, u"weaponsScroll"_s, u"inventoryScroll"_s, u"cyberwareScroll"_s,
+                                 u"storiesScroll"_s}) {
             auto *scroll = window()->findChild<QScrollArea *>(name);
             QVERIFY2(scroll->widget()->minimumSizeHint().width() <= scroll->viewport()->width(), qPrintable(name));
             QVERIFY(!scroll->horizontalScrollBar()->isVisible());
@@ -1000,6 +1070,202 @@ private slots:
         QCOMPARE(dialog.item(), (InventoryItem{u"Medkit"_s, u"Soigne\n2d6"_s}));
         title->clear();
         QVERIFY(!ok->isEnabled());
+    }
+
+    void storiesStartEmpty()
+    {
+        showStoriesTab();
+        QCOMPARE(weaponWidgets<QLabel>(u"storiesList"_s, u"noStory"_s).size(), 1);
+        QVERIFY(stories().isEmpty());
+        auto *add = window()->findChild<QPushButton *>(u"addStory"_s);
+        QVERIFY(add);
+        QCOMPARE(add->text(), u"Ajouter une histoire"_s);
+    }
+
+    void addStoryThroughEditor()
+    {
+        addStory(u"Enfance"_s, u"Née à Watson\nOrpheline"_s);
+        addStory(u"Premier job"_s, u"Livreuse pour Arasaka"_s);
+        QCOMPARE(m_storyEditorCalls, 2);
+        QCOMPARE(storyTitles(), (QStringList{u"Enfance"_s, u"Premier job"_s}));
+        QVERIFY(weaponWidgets<QLabel>(u"storiesList"_s, u"noStory"_s).isEmpty());
+
+        // Title above the description, arrow left of the title, "−" at its right.
+        StoryWidget *story = stories().first();
+        QCOMPARE(story->descriptionEdit()->label()->text(), u"Née à Watson\nOrpheline"_s);
+        QVERIFY(story->titleEdit()->geometry().bottom() < story->descriptionEdit()->geometry().top());
+        QVERIFY(story->toggleButton()->x() < story->titleEdit()->x());
+        QVERIFY(story->removeButton()->x() > story->titleEdit()->geometry().right());
+
+        const auto loaded = m_repo->load(window()->character().id());
+        QVERIFY(loaded);
+        QCOMPARE(loaded->stories(), (QList<Story>{{u"Enfance"_s, u"Née à Watson\nOrpheline"_s},
+                                                  {u"Premier job"_s, u"Livreuse pour Arasaka"_s}}));
+    }
+
+    void cancelledStoryAddsNothing()
+    {
+        showStoriesTab();
+        clickVisible(window()->findChild<QPushButton *>(u"addStory"_s));
+        QCOMPARE(m_storyEditorCalls, 1);
+        QVERIFY(window()->character().stories().isEmpty());
+        QVERIFY(stories().isEmpty());
+    }
+
+    void duplicateStoryIsRefused()
+    {
+        addStory(u"Enfance"_s, u"A"_s);
+        addStory(u" enfance "_s, u"B"_s);
+        QCOMPARE(storyTitles(), (QStringList{u"Enfance"_s}));
+        QCOMPARE(m_warnings.size(), 1);
+        QVERIFY(m_warnings[0].contains(u"déjà utilisé"_s));
+    }
+
+    void renameStoryInPlace()
+    {
+        addStory(u"Enfance"_s, u"A"_s);
+        addStory(u"Premier job"_s, u"B"_s);
+        editInPlace(stories()[0]->titleEdit(), u"  Jeunesse "_s);
+        QCOMPARE(storyTitles(), (QStringList{u"Jeunesse"_s, u"Premier job"_s}));
+        QCOMPARE(m_repo->load(window()->character().id())->stories().at(0).title, u"Jeunesse"_s);
+        QVERIFY(m_warnings.isEmpty());
+
+        // Same title as another story: refused with a warning, previous title kept.
+        editInPlace(stories()[0]->titleEdit(), u"PREMIER JOB"_s);
+        QCOMPARE(m_warnings.size(), 1);
+        QCOMPARE(storyTitles(), (QStringList{u"Jeunesse"_s, u"Premier job"_s}));
+        QCOMPARE(window()->character().stories().at(0).title, u"Jeunesse"_s);
+
+        // Empty title: silently refused.
+        editInPlace(stories()[0]->titleEdit(), u"   "_s);
+        QCOMPARE(m_warnings.size(), 1);
+        QCOMPARE(storyTitles(), (QStringList{u"Jeunesse"_s, u"Premier job"_s}));
+
+        // Only the case changes: its own title is not a duplicate.
+        editInPlace(stories()[0]->titleEdit(), u"JEUNESSE"_s);
+        QCOMPARE(m_warnings.size(), 1);
+        QCOMPARE(window()->character().stories().at(0).title, u"JEUNESSE"_s);
+    }
+
+    void escapeCancelsInPlaceEdit()
+    {
+        addStory(u"Enfance"_s, u"A"_s);
+        EditableLabel *title = stories()[0]->titleEdit();
+        clickVisible(title->label());
+        auto *line = qobject_cast<QLineEdit *>(title->editor());
+        QVERIFY(line);
+        line->setText(u"Autre"_s);
+        QTest::keyClick(line, Qt::Key_Escape);
+        QVERIFY(!title->isEditing());
+        QCOMPARE(title->label()->text(), u"Enfance"_s);
+        QCOMPARE(window()->character().stories().at(0).title, u"Enfance"_s);
+    }
+
+    void editStoryDescriptionInPlace()
+    {
+        addStory(u"Enfance"_s, u"A"_s);
+        editInPlace(stories()[0]->descriptionEdit(), u"Ligne 1\nLigne 2\n\n"_s);
+        QCOMPARE(stories()[0]->descriptionEdit()->label()->text(), u"Ligne 1\nLigne 2"_s);
+        QCOMPARE(m_repo->load(window()->character().id())->stories().at(0).description, u"Ligne 1\nLigne 2"_s);
+
+        // Empty description: refused, previous text kept.
+        editInPlace(stories()[0]->descriptionEdit(), u"  \n"_s);
+        QCOMPARE(stories()[0]->descriptionEdit()->label()->text(), u"Ligne 1\nLigne 2"_s);
+        QCOMPARE(window()->character().stories().at(0).description, u"Ligne 1\nLigne 2"_s);
+    }
+
+    void toggleStoryDescription()
+    {
+        addStory(u"Enfance"_s, u"A"_s);
+        addStory(u"Premier job"_s, u"B"_s);
+        StoryWidget *story = stories()[0];
+        QCOMPARE(story->toggleButton()->arrowType(), Qt::DownArrow);
+        QVERIFY(story->descriptionEdit()->isVisible());
+
+        clickVisible(story->toggleButton());
+        QCOMPARE(story->toggleButton()->arrowType(), Qt::UpArrow);
+        QVERIFY(!story->descriptionEdit()->isVisible());
+        QVERIFY(story->titleEdit()->isVisible());
+
+        // The state survives a rebuild of the list (another story removed).
+        m_confirmAnswer = true;
+        clickVisible(stories()[1]->removeButton());
+        flushDeletes();
+        QCOMPARE(stories().size(), 1);
+        story = stories()[0];
+        QVERIFY(story->isCollapsed());
+        QVERIFY(!story->descriptionEdit()->isVisible());
+
+        clickVisible(story->toggleButton());
+        QCOMPARE(story->toggleButton()->arrowType(), Qt::DownArrow);
+        QVERIFY(story->descriptionEdit()->isVisible());
+    }
+
+    void removeStoryAsksConfirmation()
+    {
+        addStory(u"Enfance"_s, u"A"_s);
+        m_confirmAnswer = false;
+        clickVisible(stories()[0]->removeButton());
+        flushDeletes();
+        QCOMPARE(m_confirmCalls, 1);
+        QVERIFY(m_lastQuestion.contains(u"Enfance"_s));
+        QCOMPARE(stories().size(), 1);
+
+        m_confirmAnswer = true;
+        clickVisible(stories()[0]->removeButton());
+        flushDeletes();
+        QCOMPARE(m_confirmCalls, 2);
+        QVERIFY(stories().isEmpty());
+        QCOMPARE(weaponWidgets<QLabel>(u"storiesList"_s, u"noStory"_s).size(), 1);
+        QVERIFY(m_repo->load(window()->character().id())->stories().isEmpty());
+    }
+
+    void closingCommitsInPlaceEdit()
+    {
+        addStory(u"Enfance"_s, u"A"_s);
+        EditableLabel *description = stories()[0]->descriptionEdit();
+        clickVisible(description->label());
+        auto *area = qobject_cast<QTextEdit *>(description->editor());
+        QVERIFY(area);
+        area->setPlainText(u"Tapé avant de fermer"_s);
+        window()->close();
+        QCOMPARE(m_repo->load(window()->character().id())->stories().at(0).description,
+                 u"Tapé avant de fermer"_s);
+    }
+
+    void storyDialogValidation()
+    {
+        QStringList taken{u"Enfance"_s};
+        QStringList warnings;
+        StoryDialog dialog([&taken](const QString &t) { return taken.contains(t, Qt::CaseInsensitive); });
+        dialog.setWarningHandler([&warnings](const QString &text) { warnings << text; });
+        auto *title = dialog.findChild<QLineEdit *>(u"storyTitle"_s);
+        auto *description = dialog.findChild<QPlainTextEdit *>(u"storyDescription"_s);
+        auto *buttons = dialog.findChild<QDialogButtonBox *>();
+        QVERIFY(title && description && buttons);
+        QPushButton *ok = buttons->button(QDialogButtonBox::Ok);
+        QVERIFY(!ok->isEnabled());
+        title->setText(u"  Premier job "_s);
+        QVERIFY(!ok->isEnabled()); // description still empty
+        description->setPlainText(u"  \n"_s);
+        QVERIFY(!ok->isEnabled());
+        description->setPlainText(u"Livreuse\n\n"_s);
+        QVERIFY(ok->isEnabled());
+        QCOMPARE(dialog.story(), (Story{u"Premier job"_s, u"Livreuse"_s}));
+
+        // A title already used keeps the pop-up open with a warning.
+        dialog.show();
+        title->setText(u"enfance"_s);
+        ok->click();
+        QCOMPARE(warnings.size(), 1);
+        QVERIFY(dialog.isVisible());
+        QCOMPARE(dialog.result(), 0);
+
+        title->setText(u"Premier job"_s);
+        ok->click();
+        QCOMPARE(warnings.size(), 1);
+        QVERIFY(!dialog.isVisible());
+        QCOMPARE(dialog.result(), int(QDialog::Accepted));
     }
 
     void refusesResizeBelowMinimum()

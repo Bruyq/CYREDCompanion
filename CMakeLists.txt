@@ -50,6 +50,9 @@ add_library(cyred_ui STATIC
     src/ui/StatPairEditor.h        src/ui/StatPairEditor.cpp
     src/ui/ArrowSpinBox.h          src/ui/ArrowSpinBox.cpp
     src/ui/MainFrame.h             src/ui/MainFrame.cpp
+    src/ui/EditableLabel.h         src/ui/EditableLabel.cpp
+    src/ui/StoryWidget.h           src/ui/StoryWidget.cpp
+    src/ui/StoryDialog.h           src/ui/StoryDialog.cpp
 )
 set_target_properties(cyred_ui PROPERTIES AUTOUIC ON AUTOMOC ON)
 target_link_libraries(cyred_ui PUBLIC cyred_core Qt6::Widgets PRIVATE cyred_warnings)

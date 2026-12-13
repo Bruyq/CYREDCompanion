@@ -33,6 +33,14 @@ int readMoney(const QJsonValue &v)
     const double d = std::clamp(v.toDouble(), 0.0, static_cast<double>(Character::kMaxMoney));
     return static_cast<int>(d + 0.5);
 }
+
+QString withoutTrailingSpaces(const QString &text)
+{
+    qsizetype end = text.size();
+    while (end > 0 && text.at(end - 1).isSpace())
+        --end;
+    return text.left(end);
+}
 } // namespace
 
 Character::Character(QString name)
@@ -187,6 +195,49 @@ int Character::totalHumanityLoss() const
     return total;
 }
 
+bool Character::hasStoryTitle(const QString &title, qsizetype exceptPos) const
+{
+    const QString wanted = title.trimmed();
+    for (qsizetype pos = 0; pos < m_stories.size(); ++pos)
+        if (pos != exceptPos && m_stories[pos].title.compare(wanted, Qt::CaseInsensitive) == 0)
+            return true;
+    return false;
+}
+
+qsizetype Character::addStory(const QString &title, const QString &description)
+{
+    const QString t = title.trimmed();
+    const QString d = withoutTrailingSpaces(description);
+    if (t.isEmpty() || d.trimmed().isEmpty() || hasStoryTitle(t))
+        return -1;
+    m_stories.append(Story{t, d});
+    return m_stories.size() - 1;
+}
+
+bool Character::setStoryTitle(qsizetype pos, const QString &title)
+{
+    const QString t = title.trimmed();
+    if (pos < 0 || pos >= m_stories.size() || t.isEmpty() || hasStoryTitle(t, pos))
+        return false;
+    m_stories[pos].title = t;
+    return true;
+}
+
+bool Character::setStoryDescription(qsizetype pos, const QString &description)
+{
+    const QString d = withoutTrailingSpaces(description);
+    if (pos < 0 || pos >= m_stories.size() || d.trimmed().isEmpty())
+        return false;
+    m_stories[pos].description = d;
+    return true;
+}
+
+void Character::removeStory(qsizetype pos)
+{
+    if (pos >= 0 && pos < m_stories.size())
+        m_stories.removeAt(pos);
+}
+
 QJsonObject Character::toJson() const
 {
     QJsonObject stats;
@@ -249,6 +300,11 @@ QJsonObject Character::toJson() const
                          QJsonObject{{u"active"_s, m_cyberActive[i]}, {u"implants"_s, implants}});
     }
     obj.insert(u"cyberware"_s, cyberware);
+
+    QJsonArray stories;
+    for (const auto &story : m_stories)
+        stories.append(QJsonObject{{u"title"_s, story.title}, {u"description"_s, story.description}});
+    obj.insert(u"stories"_s, stories);
     return obj;
 }
 
@@ -348,6 +404,16 @@ Character Character::fromJson(const QJsonObject &obj)
             c.addImplant(*idx, implant.value(u"name").toString(), readInt(implant.value(u"humanityLoss")),
                          implant.value(u"description").toString());
         }
+    }
+
+    // v1-v4: no "stories" key, the list stays empty. Non-object entries, empty
+    // fields and duplicate titles are dropped.
+    const QJsonArray stories = obj.value(u"stories").toArray();
+    for (const QJsonValue &entry : stories) {
+        if (!entry.isObject())
+            continue;
+        const QJsonObject story = entry.toObject();
+        c.addStory(story.value(u"title").toString(), story.value(u"description").toString());
     }
 
     return c;

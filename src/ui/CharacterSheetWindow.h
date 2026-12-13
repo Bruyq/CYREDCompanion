@@ -24,6 +24,7 @@ class QScrollArea;
 class QSpinBox;
 class QToolButton;
 class QVBoxLayout;
+class StoryWidget;
 class WheelGuard;
 
 class CharacterSheetWindow : public QMainWindow
@@ -39,6 +40,10 @@ public:
     using ItemEditor = std::function<std::optional<cyred::InventoryItem>()>;
     // Asks for a new implant of a cyberware section (a pop-up by default); nullopt = cancelled.
     using ImplantEditor = std::function<std::optional<cyred::Implant>(std::size_t section)>;
+    // Asks for a new story (a pop-up by default); nullopt = cancelled.
+    using StoryEditor = std::function<std::optional<cyred::Story>()>;
+    // Shows a warning (a modal QMessageBox by default).
+    using WarningHandler = std::function<void(const QString &title, const QString &text)>;
 
     CharacterSheetWindow(const cyred::CharacterRepository &repo, cyred::Character character,
                          QWidget *parent = nullptr);
@@ -49,6 +54,8 @@ public:
     void setRollHandler(RollHandler handler) { m_showRoll = std::move(handler); }
     void setItemEditor(ItemEditor editor) { m_editItem = std::move(editor); }
     void setImplantEditor(ImplantEditor editor) { m_editImplant = std::move(editor); }
+    void setStoryEditor(StoryEditor editor) { m_editStory = std::move(editor); }
+    void setWarningHandler(WarningHandler handler) { m_warn = std::move(handler); }
 
 signals:
     // Emitted after a successful rename from the name field.
@@ -84,6 +91,12 @@ private:
     void updateHumanityTotal();
     void addImplant(std::size_t section);
     void removeImplant(std::size_t section, qsizetype pos);
+    void buildStories();
+    void rebuildStories();
+    void addStory();
+    void removeStory(StoryWidget *widget);
+    void editStoryTitle(StoryWidget *widget, const QString &title);
+    void editStoryDescription(StoryWidget *widget, const QString &description);
     void applyInitialSize();
     void loadHeader();
     void setupHeaderSizes();
@@ -102,6 +115,8 @@ private:
     RollHandler m_showRoll;
     ItemEditor m_editItem;
     ImplantEditor m_editImplant;
+    StoryEditor m_editStory;
+    WarningHandler m_warn;
 
     // Sub-skill rows of each parent skill, in the same order as the model,
     // and the container that holds them (null for non-parent skills).
@@ -140,4 +155,11 @@ private:
     };
     std::array<CyberSectionWidgets, cyred::kCyberSectionCount> m_cyberSections{};
     QLabel *m_humanityTotal = nullptr;
+
+    // Content of the "Histoires" tab, rebuilt when a story is added or removed.
+    // Story widgets and their collapsed state (not saved) follow the model order.
+    QWidget *m_storiesList = nullptr;
+    QWidget *m_storiesSection = nullptr;
+    QList<StoryWidget *> m_storyWidgets;
+    QList<bool> m_storyCollapsed;
 };

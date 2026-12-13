@@ -306,8 +306,14 @@ Tranches de portée (en mètres) : 0–6, 7–12, 13–25, 26–50, 51–100, 10
   * `setCyberSectionActive(section, false)` est **refusé** (renvoie `false`) tant que la section contient des implants ; l'activation réussit toujours ;
   * `removeImplant(section, pos)` ne fait rien sur une position invalide ;
   * `totalHumanityLoss()` : somme des pertes d'humanité de tous les implants. Elle n'est pas reportée automatiquement sur l'Empathie.
+* `stories` : liste ordonnée (ordre d'ajout) de `Story { title: QString, description: QString }`, le passé et les récits du personnage. Le modèle impose ses règles :
+  * le titre est stocké sans espaces aux extrémités, la description sans espaces ni lignes vides finales ; **aucun des deux n'est vide** (ni blanc) ;
+  * les titres sont **uniques**, comparés sans les espaces aux extrémités et **sans tenir compte de la casse** (« Enfance » et « enfance » sont le même titre) ; `hasStoryTitle(title, exceptPos = -1)` dit si une autre histoire que celle en `exceptPos` utilise déjà le titre ;
+  * `addStory(title, description)` renvoie la position, ou -1 (rien n'est ajouté) si un champ est vide ou le titre déjà pris ;
+  * `setStoryTitle(pos, title)` et `setStoryDescription(pos, description)` renvoient `false` sans rien changer sur une position invalide, une valeur vide ou, pour le titre, un titre déjà pris par une *autre* histoire (changer seulement la casse de son propre titre est accepté) ;
+  * `removeStory(pos)` ne fait rien sur une position invalide.
 
-Toutes les valeurs sont bornées à \[0, 10] par le modèle lui-même (un setter hors bornes est ramené dans l'intervalle), pas seulement par l'interface (sauf les eddies et le loyer, bornés à \[0, `kMaxMoney`]). Valeur par défaut d'un nouveau personnage : 0 partout (y compris les valeurs initiales de LUCK et EMP), aucune sous-compétence, aucune arme, inventaire vide, 0 eddie et loyer à 0, aucune pièce mère installée, nom fourni.
+Toutes les valeurs sont bornées à \[0, 10] par le modèle lui-même (un setter hors bornes est ramené dans l'intervalle), pas seulement par l'interface (sauf les eddies et le loyer, bornés à \[0, `kMaxMoney`]). Valeur par défaut d'un nouveau personnage : 0 partout (y compris les valeurs initiales de LUCK et EMP), aucune sous-compétence, aucune arme, inventaire vide, 0 eddie et loyer à 0, aucune pièce mère installée, aucune histoire, nom fourni.
 
 ### Persistance
 
@@ -317,7 +323,7 @@ Toutes les valeurs sont bornées à \[0, 10] par le modèle lui-même (un setter
 
 ```json
 {
-  "version": 4,
+  "version": 5,
   "id": "3f2a…",
   "name": "Johnny",
   "role": "rockerboy",
@@ -350,7 +356,10 @@ Toutes les valeurs sont bornées à \[0, 10] par le modèle lui-même (un setter
     ] },
     "cyberaudio": { "active": false, "implants": [] },
     "…": "une entrée par section du catalogue"
-  }
+  },
+  "stories": [
+    { "title": "Enfance", "description": "Née à Watson.\nOrpheline à 10 ans." }
+  ]
 }
 ```
 
@@ -378,7 +387,9 @@ Toutes les valeurs sont bornées à \[0, 10] par le modèle lui-même (un setter
   * `name` et `description` absents valent `""` ; `humanityLoss` absent vaut 0, est arrondi et ramené dans \[0, 100] ; une entrée qui n'est pas un objet est ignorée ;
   * les implants au-delà du nombre d'emplacements sont ignorés, et retirés à la prochaine sauvegarde.
 * **Migration depuis la version 3** : `inventory` absent → inventaire vide, `eddies` et `rent` absents → 0, `cyberware` absent → aucune pièce mère ; le fichier est réécrit en version 4 à la prochaine sauvegarde.
-* Sauvegarde automatique à chaque modification (et à la fermeture de la fenêtre), y compris après l'ajout ou la suppression d'une arme, une attaque qui consomme des munitions et un rechargement, ainsi qu'après l'ajout ou la suppression d'un objet d'inventaire et chaque modification des eddies ou du loyer, de l'installation d'une pièce mère et de l'ajout ou du retrait d'un implant. Écriture atomique via `QSaveFile`.
+* **Histoires** (`stories`, depuis la version 5) : toujours écrit, y compris vide. Au chargement, une entrée qui n'est pas un objet JSON, dont le titre ou la description est absent ou blanc, ou dont le titre reprend celui d'une histoire précédente, est ignorée (et retirée à la prochaine sauvegarde).
+* **Migration depuis la version 4** : `stories` absent → aucune histoire ; le fichier est réécrit en version 5 à la prochaine sauvegarde.
+* Sauvegarde automatique à chaque modification (et à la fermeture de la fenêtre), y compris après l'ajout ou la suppression d'une arme, une attaque qui consomme des munitions et un rechargement, ainsi qu'après l'ajout ou la suppression d'un objet d'inventaire et chaque modification des eddies ou du loyer, de l'installation d'une pièce mère et de l'ajout ou du retrait d'un implant, ainsi qu'après l'ajout, la modification ou la suppression d'une histoire. Écriture atomique via `QSaveFile`.
 
 ## Écrans
 
@@ -421,13 +432,14 @@ Mise en page inspirée de la fiche papier de Cyberpunk RED. Disposition vertical
    | Ligne 2 | WILL   | LUCK   | MOVE   | BODY   | EMP    |
 
    Chaque cellule contient le libellé « Nom (CODE) » puis un `ArrowSpinBox` 0–10, centré verticalement. LUCK et EMP utilisent le contrôle `StatPairEditor`, sur une seule ligne : « Actuelle : » [valeur actuelle][▲▼] « Initiale : » [valeur initiale][▲▼]. Chaque champ est un `ArrowSpinBox` (voir « Champs numériques »). Les deux valeurs sont indépendantes : la valeur actuelle peut dépasser la valeur initiale.
-3. **Compétences, armes, inventaire et cybermatériel** : un `QTabWidget` (`skillsTabs`) qui prend toute la hauteur restante (facteur d'étirement 1), avec quatre onglets dans cet ordre :
+3. **Compétences, armes, inventaire, cybermatériel et histoires** : un `QTabWidget` (`skillsTabs`) qui prend toute la hauteur restante (facteur d'étirement 1), avec cinq onglets dans cet ordre :
    * **« Compétences »** : les compétences (voir plus bas) dans une `QScrollArea` (`widgetResizable`) ;
    * **« Armes »** : la page des armes (voir « Onglet Armes »), elle aussi dans une `QScrollArea` (`widgetResizable`) ;
    * **« Inventaire »** : la page de l'inventaire (voir « Onglet Inventaire »), elle aussi dans une `QScrollArea` (`widgetResizable`) ;
-   * **« Cybermatériel »** : la page du cybermatériel (voir « Onglet Cybermatériel »), elle aussi dans une `QScrollArea` (`widgetResizable`).
+   * **« Cybermatériel »** : la page du cybermatériel (voir « Onglet Cybermatériel »), elle aussi dans une `QScrollArea` (`widgetResizable`) ;
+   * **« Histoires »** : la page des histoires (voir « Onglet Histoires »), elle aussi dans une `QScrollArea` (`widgetResizable`).
 
-   Ces quatre zones sont les **seules** zones défilantes, et seulement verticalement : barre horizontale `ScrollBarAlwaysOff`, barre verticale `ScrollBarAsNeeded`. L'onglet actif à l'ouverture est « Compétences » ; il n'est pas sauvegardé.
+   Ces cinq zones sont les **seules** zones défilantes, et seulement verticalement : barre horizontale `ScrollBarAlwaysOff`, barre verticale `ScrollBarAsNeeded`. L'onglet actif à l'ouverture est « Compétences » ; il n'est pas sauvegardé.
 
 #### Taille minimale et redimensionnement
 
@@ -437,6 +449,7 @@ Mise en page inspirée de la fiche papier de Cyberpunk RED. Disposition vertical
 * **Zone des armes** : même règle, avec le contenu de la page « Armes » (recalculée à l'ajout ou à la suppression d'une arme).
 * **Zone de l'inventaire** : même règle, avec le contenu de la page « Inventaire ». Les titres et descriptions longs passent à la ligne au lieu d'élargir la fenêtre.
 * **Zone du cybermatériel** : même règle, avec le contenu de la page « Cybermatériel » (recalculée à chaque modification). Les noms et descriptions d'implants passent à la ligne.
+* **Zone des histoires** : même règle, avec le contenu de la page « Histoires ». Les titres et descriptions longs passent à la ligne au lieu d'élargir la fenêtre.
 * **Onglets** : la largeur minimale du `QTabWidget` est le maximum de celles de ses pages (son `QStackedLayout` tient compte de la page masquée). Changer d'onglet ne redimensionne jamais la fenêtre et ne fait jamais apparaître de défilement horizontal.
 * **Fenêtre** : sa taille minimale découle des layouts (`SetMinimumSize`). Un `resize()` plus petit est refusé. À l'ouverture, elle prend sa taille minimale, agrandie si possible pour montrer toutes les compétences sans défilement, dans la limite de `availableGeometry()` de l'écran.
 
@@ -518,6 +531,25 @@ Les champs non éditables sont des `QLineEdit` en `readOnly` avec `Qt::NoFocus` 
 * **« + »** ouvre une pop-up modale « Ajouter un implant — <pièce mère> » (`ImplantDialog`) : « Nom : » (`QLineEdit`, obligatoire), « Perte d'humanité : » (`ArrowSpinBox` 0–100), « Description : » (`QPlainTextEdit` multiligne, facultative), puis OK / Annuler. OK est désactivé tant que le nom est vide ou blanc. À la validation, l'implant est ajouté dans le premier emplacement libre (nom sans espaces aux extrémités, description sans espaces ni lignes vides finales) ; si la pop-up est annulée, **rien n'est créé**. « + » est désactivé quand tous les emplacements sont occupés (infobulle « Tous les emplacements sont occupés »). La pop-up est injectable via `setImplantEditor` pour les tests.
 * **« − »** demande toujours confirmation : « Retirer l'implant Lance-grappin de Cyberbras droit ? » (même fonction injectable, `setConfirmHandler`). Après retrait, les autres implants gardent leur ordre.
 * Toute modification est enregistrée. Les implants ne sont pas modifiables après création (les retirer puis les recréer).
+
+#### Onglet Histoires
+
+* **En haut de page**, un bouton **« Ajouter une histoire »** (`QPushButton`, `addStory`) ouvre une pop-up modale **« Ajouter une histoire »** (`StoryDialog`) :
+  * « Titre : » `QLineEdit` et « Description : » `QPlainTextEdit` multiligne, **tous deux obligatoires**, puis OK / Annuler ;
+  * **OK** est désactivé tant que le titre ou la description est vide ou blanc ;
+  * si le titre est déjà utilisé par une autre histoire du personnage (même règle que le modèle : sans les espaces aux extrémités, sans tenir compte de la casse), valider affiche « Le titre « X » est déjà utilisé par une autre histoire. » et **la pop-up reste ouverte** ;
+  * sinon l'histoire est ajoutée en fin de liste (titre sans espaces aux extrémités, description sans espaces ni lignes vides finales) et la sauvegarde se déclenche ; si la pop-up est annulée ou fermée, **rien n'est créé** ;
+  * la pop-up est injectable via `setStoryEditor` pour les tests (la fiche revérifie l'unicité et avertit si besoin).
+* **Liste** : une histoire par bloc encadré (`StoryWidget`), dans l'ordre d'ajout, empilés verticalement. Une page vide affiche « Aucune histoire » en gris (rôle `PlaceholderText`). Chaque bloc contient :
+  * une ligne d'en-tête, de gauche à droite : une **flèche** (`QToolButton`, `storyToggle`), le **titre** en gras (prend la largeur restante), puis un bouton **« − »** (`storyRemove`) tout à droite ;
+  * en dessous, la **description**, en texte brut avec retour à la ligne, en retrait sous le titre.
+* **Flèche** : deux états. Par défaut la flèche pointe **vers le bas** et la description est affichée (infobulle « Masquer la description ») ; un clic masque la description et la flèche pointe **vers le haut** (infobulle « Afficher la description ») ; un nouveau clic revient à l'état initial. L'état est conservé quand la liste est reconstruite (ajout ou suppression d'une autre histoire) mais **n'est pas sauvegardé** : toutes les histoires sont dépliées à l'ouverture de la fiche.
+* **Édition en place** (contrôle `EditableLabel`) : le titre et la description s'affichent comme des libellés ; **un clic** les transforme en champ d'édition (`QLineEdit` pour le titre, texte sélectionné ; `QTextEdit` en texte brut pour la description, qui grandit avec son contenu, curseur à la fin). La modification est validée par Entrée (titre) ou Ctrl+Entrée (description), ou quand le champ perd le focus (sauf ouverture d'un menu contextuel ou passage à une autre application) ; Échap annule et restaure le texte. Une fois validée :
+  * **titre** : enregistré s'il est non vide et unique (la casse de son propre titre peut changer) ; un titre déjà utilisé par une autre histoire est refusé avec le message « Le titre « X » est déjà utilisé par une autre histoire. » et l'ancien titre est réaffiché ; un titre vide est refusé sans message ;
+  * **description** : enregistrée si elle n'est pas vide, sinon l'ancienne est réaffichée ;
+  * le message d'avertissement est injectable via `setWarningHandler`.
+* **Suppression (« − »)** : une confirmation est toujours demandée : « Supprimer l'histoire Enfance ? » (`setConfirmHandler`). Après suppression, les autres histoires gardent leur ordre et la sauvegarde se déclenche.
+* À la fermeture de la fiche, un titre ou une description en cours d'édition est validé puis enregistré.
 
 #### Champs numériques (`ArrowSpinBox`)
 
@@ -723,9 +755,11 @@ Si le total est inférieur ou égal à 13 : `Manqué (DV 13).`
   * migration d'un fichier v1 (LUCK/EMP, anciennes valeurs des compétences mères) ;
   * aller-retour v3 des armes (munitions, plusieurs exemplaires, pas d'`ammo` sans chargeur) ; migration v2 (aucune arme) ; type inconnu ignoré ; `ammo` absent = plein ; `ammo` hors bornes ramené dans les bornes ;
   * aller-retour v4 de l'inventaire ; `inventory` toujours écrit ; migration v3 (inventaire vide) ; champs absents = `""` ; entrées non-objets ignorées ;
-  * aller-retour des eddies et du loyer ; absents = 0 ; valeurs négatives, trop grandes, décimales ou non numériques corrigées.
+  * aller-retour des eddies et du loyer ; absents = 0 ; valeurs négatives, trop grandes, décimales ou non numériques corrigées ;
+  * aller-retour v5 des histoires ; `stories` toujours écrit ; migration v4 (aucune histoire) ; entrées non-objets, champs vides et titres en doublon ignorés.
+* **Histoires** (`tst_character`) : ajout avec nettoyage des champs ; refus des champs vides et des titres en doublon (espaces, casse) ; renommage refusé vers le titre d'une autre histoire, accepté pour un changement de casse de son propre titre ; description vide refusée ; suppression hors bornes sans effet.
 * **Interface** (`tst_sheet`, `QTest` sur la fenêtre, plateforme `offscreen`) :
-  * ordre identité / caractéristiques / onglets (« Compétences », « Armes » puis « Inventaire », « Compétences » actif) et grille 2 × 5 ;
+  * ordre identité / caractéristiques / onglets (« Compétences », « Armes », « Inventaire », « Cybermatériel » puis « Histoires », « Compétences » actif) et grille 2 × 5 ;
   * un `QWheelEvent` sur un `QSpinBox` ou sur la `QComboBox` ne change pas leur valeur ;
   * un clic sur le fond ou sur un libellé retire le focus du nom ;
   * « + » ajoute une ligne en retrait sous la bonne mère, avec les contrôles dans l'ordre nom, « − », niveau, jet ;
@@ -740,7 +774,8 @@ Si le total est inférieur ou égal à 13 : `Manqué (DV 13).`
   * inventaire : « Aucun objet » au départ ; « + » validé ajoute une ligne « − », titre, description et sauvegarde ; « + » annulé n'ajoute rien ; « − » demande confirmation puis supprime en gardant l'ordre ; dans la pop-up, OK est désactivé tant que le titre est vide ou blanc ;
   * « Finances » est sous les objets, dans la page Inventaire, avec Eddies puis Loyer ; une modification est enregistrée et la molette ne change pas les valeurs ;
   * cybermatériel : 12 sections dans l'ordre en grille de 3 colonnes, toutes inactives au départ (« + » désactivé, emplacements libres grisés) ; total d'humanité au-dessus ; cocher active « + » ; un implant ajouté s'affiche avec nom, « −7 HUM » et description, met à jour « 1/4 » et le total, est enregistré, et désactive la case ; pop-up annulée → rien ; section pleine → « + » désactivé ; « − » demande confirmation, retire en gardant l'ordre, et la case redevient décochable une fois la section vide ; dans la pop-up, OK désactivé tant que le nom est vide, perte d'humanité 0–100 ;
-  * passer d'un onglet à l'autre ne change pas la taille de la fenêtre, et aucune des quatre zones n'a de barre horizontale.
+  * histoires : « Aucune histoire » au départ ; le bouton validé ajoute un bloc (flèche à gauche du titre, « − » à droite, description dessous) et sauvegarde ; annulé → rien ; titre en doublon → avertissement, rien n'est ajouté ; un clic sur le titre ouvre un `QLineEdit`, Entrée enregistre le titre nettoyé, un doublon est refusé avec avertissement, un titre vide est refusé, Échap annule ; la description s'édite de même (Ctrl+Entrée) et une description vide est refusée ; la flèche bascule bas / haut en affichant / masquant la description, et l'état survit à la suppression d'une autre histoire ; « − » demande confirmation puis supprime ; fermer la fiche enregistre une description en cours d'édition ; dans la pop-up, OK désactivé tant qu'un champ est vide, titre pris → avertissement et pop-up toujours ouverte ;
+  * passer d'un onglet à l'autre ne change pas la taille de la fenêtre, et aucune des cinq zones n'a de barre horizontale.
 
 ## Critères de réussite de la v1
 
@@ -755,6 +790,7 @@ Si le total est inférieur ou égal à 13 : `Manqué (DV 13).`
 * Les armes et leurs munitions sont retrouvées après redémarrage ; un personnage au format v2 s'ouvre sans perte.
 * Dans l'onglet « Inventaire », on peut ajouter un objet avec un titre et une description multiligne, annuler un ajout sans rien créer, retrouver les objets après redémarrage, puis les supprimer avec « − ». On peut saisir ses eddies et son loyer en bas de page et les retrouver après redémarrage. Un personnage au format v3 s'ouvre sans perte.
 * Dans l'onglet « Cybermatériel », on peut installer un cyberbras droit, y ajouter jusqu'à 4 implants avec leur perte d'humanité, voir le total se mettre à jour, retrouver le tout après redémarrage, retirer les implants puis désinstaller le cyberbras (impossible tant qu'il contient des implants).
+* Dans l'onglet « Histoires », on peut ajouter une histoire avec un titre et une description multiligne (un titre déjà utilisé est refusé avec un message), modifier son titre et sa description en cliquant dessus, masquer et réafficher sa description avec la flèche, la retrouver après redémarrage, puis la supprimer avec « − ». Un personnage au format v4 s'ouvre sans perte.
 
 ## Hors périmètre (v1)
 

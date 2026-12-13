@@ -191,6 +191,47 @@ private slots:
         QCOMPARE(loaded.inventory(), c.inventory());
     }
 
+    void stories()
+    {
+        Character c(u"V"_s);
+        QVERIFY(c.stories().isEmpty());
+        QCOMPARE(c.addStory(u"  Enfance "_s, u"Watson\n\n"_s), 0);
+        QCOMPARE(c.addStory(u"Premier job"_s, u"Livreuse"_s), 1);
+        QCOMPARE(c.stories(), (QList<Story>{{u"Enfance"_s, u"Watson"_s}, {u"Premier job"_s, u"Livreuse"_s}}));
+
+        // Empty fields and duplicate titles (trimmed, case-insensitive) are refused.
+        QCOMPARE(c.addStory(u"  "_s, u"x"_s), -1);
+        QCOMPARE(c.addStory(u"Exil"_s, u" \n "_s), -1);
+        QCOMPARE(c.addStory(u" ENFANCE"_s, u"x"_s), -1);
+        QCOMPARE(c.stories().size(), 2);
+        QVERIFY(c.hasStoryTitle(u"enfance "_s));
+        QVERIFY(!c.hasStoryTitle(u"enfance"_s, 0));
+        QVERIFY(c.hasStoryTitle(u"enfance"_s, 1));
+        QVERIFY(!c.hasStoryTitle(u"Exil"_s));
+
+        // Renaming: another story's title refused, own title (other case) accepted.
+        QVERIFY(!c.setStoryTitle(0, u"premier JOB"_s));
+        QVERIFY(!c.setStoryTitle(0, u"  "_s));
+        QVERIFY(!c.setStoryTitle(2, u"Exil"_s));
+        QCOMPARE(c.stories().at(0).title, u"Enfance"_s);
+        QVERIFY(c.setStoryTitle(0, u" ENFANCE "_s));
+        QCOMPARE(c.stories().at(0).title, u"ENFANCE"_s);
+
+        QVERIFY(!c.setStoryDescription(1, u"\n"_s));
+        QVERIFY(!c.setStoryDescription(-1, u"x"_s));
+        QVERIFY(c.setStoryDescription(1, u"Coursière\nchez Arasaka  "_s));
+        QCOMPARE(c.stories().at(1).description, u"Coursière\nchez Arasaka"_s);
+
+        const Character loaded = Character::fromJson(c.toJson());
+        QCOMPARE(loaded.stories(), c.stories());
+
+        c.removeStory(-1);
+        c.removeStory(2);
+        QCOMPARE(c.stories().size(), 2);
+        c.removeStory(0);
+        QCOMPARE(c.stories(), (QList<Story>{{u"Premier job"_s, u"Coursière\nchez Arasaka"_s}}));
+    }
+
     void money()
     {
         Character c(u"V"_s);

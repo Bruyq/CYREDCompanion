@@ -8,7 +8,10 @@
 #include "ui/ArrowSpinBox.h"
 #include "ui/ImplantDialog.h"
 #include "ui/InventoryItemDialog.h"
+#include "ui/EditableLabel.h"
 #include "ui/StatPairEditor.h"
+#include "ui/StoryDialog.h"
+#include "ui/StoryWidget.h"
 #include "ui/WheelGuard.h"
 
 #include <QCheckBox>
@@ -29,6 +32,7 @@
 #include <QStandardItemModel>
 #include <QStatusBar>
 #include <QStyle>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -123,6 +127,17 @@ CharacterSheetWindow::CharacterSheetWindow(const CharacterRepository &repo, Char
             return std::nullopt;
         return dialog.implant();
     };
+    m_editStory = [this]() -> std::optional<Story> {
+        StoryDialog dialog([this](const QString &title) { return m_character.hasStoryTitle(title); }, this);
+        if (dialog.exec() != QDialog::Accepted)
+            return std::nullopt;
+        return dialog.story();
+    };
+    m_warn = [this](const QString &title, const QString &text) {
+        // Deferred: the warning may come from a focus change (end of an in-place
+        // edit), during which a modal pop-up would disturb the focus handling.
+        QTimer::singleShot(0, this, [this, title, text] { QMessageBox::warning(this, title, text); });
+    };
 
     for (const auto &role : kRoles)
         ui->roleCombo->addItem(role.nameFr.toString(), static_cast<int>(roleIndex(role.id)));
@@ -136,6 +151,7 @@ CharacterSheetWindow::CharacterSheetWindow(const CharacterRepository &repo, Char
     buildWeapons();
     buildInventory();
     buildCyberware();
+    buildStories();
 
     connect(ui->nameEdit, &QLineEdit::editingFinished, this, &CharacterSheetWindow::commitName);
     connect(ui->roleCombo, &QComboBox::currentIndexChanged, this, [this](int index) {
@@ -167,6 +183,7 @@ CharacterSheetWindow::~CharacterSheetWindow()
     ui->weaponsContainer->removeEventFilter(this);
     ui->inventoryContainer->removeEventFilter(this);
     ui->cyberwareContainer->removeEventFilter(this);
+    ui->storiesContainer->removeEventFilter(this);
     for (QObject *child : findChildren<QObject *>())
         QObject::disconnect(child, nullptr, this, nullptr);
     delete ui;
@@ -375,6 +392,8 @@ bool CharacterSheetWindow::eventFilter(QObject *watched, QEvent *event)
             updateScrollMinimumSize(ui->inventoryScroll);
         else if (watched == ui->cyberwareContainer)
             updateScrollMinimumSize(ui->cyberwareScroll);
+        else if (watched == ui->storiesContainer)
+            updateScrollMinimumSize(ui->storiesScroll);
     }
     return QMainWindow::eventFilter(watched, event);
 }
@@ -1110,6 +1129,141 @@ void CharacterSheetWindow::removeImplant(std::size_t section, qsizetype pos)
     save();
 }
 
+// ---------------------------------------------------------------------------
+// Stories tab
+// ---------------------------------------------------------------------------
+
+void CharacterSheetWindow::buildStories()
+{
+    QWidget *container = ui->storiesContainer;
+
+    auto *bar = new QHBoxLayout;
+    auto *add = new QPushButton(u"Ajouter une histoire"_s, container);
+    add->setObjectName(u"addStory"_s);
+    bar->addWidget(add);
+    bar->addStretch(1);
+    ui->storiesLayout->addLayout(bar);
+    connect(add, &QPushButton::clicked, this, &CharacterSheetWindow::addStory);
+
+    m_storiesList = new QWidget(container);
+    m_storiesList->setObjectName(u"storiesList"_s);
+    auto *listLayout = new QVBoxLayout(m_storiesList);
+    listLayout->setContentsMargins(0, 0, 0, 0);
+    ui->storiesLayout->addWidget(m_storiesList);
+    ui->storiesLayout->addStretch(1);
+
+    m_storyCollapsed.fill(false, m_character.stories().size());
+    rebuildStories();
+    updateScrollMinimumSize(ui->storiesScroll);
+    ui->storiesContainer->installEventFilter(this);
+}
+
+void CharacterSheetWindow::rebuildStories()
+{
+    if (QWidget *old = m_storiesSection) {
+        // We may be inside the clicked() of a child of `old`: defer the deletion.
+        m_storiesList->layout()->removeWidget(old);
+        old->hide();
+        old->deleteLater();
+    }
+    m_storyWidgets.clear();
+
+    auto *section = new QWidget(m_storiesList);
+    m_storiesSection = section;
+    auto *layout = new QVBoxLayout(section);
+    layout->setContentsMargins(0, 0, 0, 0);
+    m_storiesList->layout()->addWidget(section);
+
+    const QList<Story> &stories = m_character.stories();
+    if (stories.isEmpty()) {
+        auto *empty = new QLabel(u"Aucune histoire"_s, section);
+        empty->setObjectName(u"noStory"_s);
+        empty->setForegroundRole(QPalette::PlaceholderText);
+        layout->addWidget(empty);
+    }
+    for (qsizetype pos = 0; pos < stories.size(); ++pos) {
+        auto *story = new StoryWidget(stories[pos], section);
+        story->setCollapsed(m_storyCollapsed.value(pos));
+        layout->addWidget(story);
+        m_storyWidgets.append(story);
+
+        connect(story, &StoryWidget::titleEdited, this,
+                [this, story](const QString &title) { editStoryTitle(story, title); });
+        connect(story, &StoryWidget::descriptionEdited, this,
+                [this, story](const QString &description) { editStoryDescription(story, description); });
+        connect(story, &StoryWidget::removeRequested, this, [this, story] { removeStory(story); });
+        connect(story, &StoryWidget::collapsedChanged, this, [this, story](bool collapsed) {
+            if (const qsizetype p = m_storyWidgets.indexOf(story); p >= 0)
+                m_storyCollapsed[p] = collapsed;
+        });
+    }
+    section->show();
+}
+
+void CharacterSheetWindow::addStory()
+{
+    if (!m_editStory)
+        return;
+    const std::optional<Story> story = m_editStory();
+    if (!story)
+        return;
+    if (m_character.hasStoryTitle(story->title)) {
+        if (m_warn)
+            m_warn(u"Titre déjà utilisé"_s,
+                   u"Le titre « %1 » est déjà utilisé par une autre histoire."_s.arg(story->title.trimmed()));
+        return;
+    }
+    if (m_character.addStory(story->title, story->description) < 0)
+        return;
+    m_storyCollapsed.append(false);
+    rebuildStories();
+    save();
+}
+
+void CharacterSheetWindow::removeStory(StoryWidget *widget)
+{
+    const qsizetype pos = m_storyWidgets.indexOf(widget);
+    if (pos < 0)
+        return;
+    const QString title = m_character.stories().at(pos).title;
+    if (!m_confirm || !m_confirm(u"Supprimer l'histoire %1 ?"_s.arg(title)))
+        return;
+    m_character.removeStory(pos);
+    m_storyCollapsed.removeAt(pos);
+    rebuildStories();
+    save();
+}
+
+void CharacterSheetWindow::editStoryTitle(StoryWidget *widget, const QString &title)
+{
+    const qsizetype pos = m_storyWidgets.indexOf(widget);
+    if (pos < 0)
+        return;
+    const QString previous = m_character.stories().at(pos).title;
+    if (!m_character.setStoryTitle(pos, title)) {
+        // Refused: show the previous title again.
+        widget->setTitle(previous);
+        if (!title.trimmed().isEmpty() && m_warn)
+            m_warn(u"Titre déjà utilisé"_s,
+                   u"Le titre « %1 » est déjà utilisé par une autre histoire."_s.arg(title.trimmed()));
+        return;
+    }
+    widget->setTitle(m_character.stories().at(pos).title);
+    save();
+}
+
+void CharacterSheetWindow::editStoryDescription(StoryWidget *widget, const QString &description)
+{
+    const qsizetype pos = m_storyWidgets.indexOf(widget);
+    if (pos < 0)
+        return;
+    const bool accepted = m_character.setStoryDescription(pos, description);
+    // Refused (empty) or cleaned up (trailing whitespace): show the stored text.
+    widget->setDescription(m_character.stories().at(pos).description);
+    if (accepted)
+        save();
+}
+
 void CharacterSheetWindow::applyInitialSize()
 {
     if (QLayout *l = layout())
@@ -1173,6 +1327,9 @@ void CharacterSheetWindow::closeEvent(QCloseEvent *event)
     // Commit any sub-skill name still being typed.
     if (auto *edit = qobject_cast<QLineEdit *>(focusWidget()); edit && edit != ui->nameEdit)
         emit edit->editingFinished();
+    // And any story title or description being edited.
+    for (EditableLabel *label : findChildren<EditableLabel *>())
+        label->commit();
     save();
     event->accept();
 }

@@ -50,12 +50,20 @@ struct Implant {
     friend bool operator==(const Implant &, const Implant &) = default;
 };
 
+// A piece of the character's background: a title, unique within the character, and a text.
+struct Story {
+    QString title;
+    QString description;
+
+    friend bool operator==(const Story &, const Story &) = default;
+};
+
 class Character
 {
 public:
     static constexpr int kMinValue = 0;
     static constexpr int kMaxValue = 10;
-    static constexpr int kFormatVersion = 4;
+    static constexpr int kFormatVersion = 5;
 
     // Creates a character with a fresh UUID and every value at 0.
     explicit Character(QString name = {});
@@ -144,9 +152,25 @@ public:
     // Sum of the humanity loss of every implant.
     int totalHumanityLoss() const;
 
+    // Stories, in the order they were added. Titles are stored trimmed and
+    // descriptions without trailing whitespace; neither is ever empty, and two
+    // titles never match (trimmed, case-insensitive).
+    const QList<Story> &stories() const { return m_stories; }
+    // True if another story than the one at `exceptPos` already uses `title`.
+    bool hasStoryTitle(const QString &title, qsizetype exceptPos = -1) const;
+    // Appends a story; returns its position, or -1 if the title or the
+    // description is empty or the title is already used.
+    qsizetype addStory(const QString &title, const QString &description);
+    // Return false (and change nothing) when `pos` is out of range, the value is
+    // empty or, for the title, already used by another story.
+    bool setStoryTitle(qsizetype pos, const QString &title);
+    bool setStoryDescription(qsizetype pos, const QString &description);
+    // No-op when `pos` is out of range.
+    void removeStory(qsizetype pos);
+
     QJsonObject toJson() const;
     // Tolerant loader: unknown keys ignored, missing values = 0, out-of-range values clamped.
-    // Reads format v1, v2, v3 (migrated) and v4.
+    // Reads format v1, v2, v3, v4 (migrated) and v5.
     static Character fromJson(const QJsonObject &obj);
 
     static int clampValue(int v);
@@ -169,6 +193,7 @@ private:
     int m_rent = 0;
     std::array<bool, kCyberSectionCount> m_cyberActive{};
     std::array<QList<Implant>, kCyberSectionCount> m_implants{};
+    QList<Story> m_stories;
 };
 
 } // namespace cyred

@@ -102,7 +102,7 @@ private slots:
         QVERIFY(m_repo->save(*c));
         QVERIFY(f.open(QIODevice::ReadOnly));
         const QJsonObject obj = QJsonDocument::fromJson(f.readAll()).object();
-        QCOMPARE(obj.value(u"version").toInt(), 4);
+        QCOMPARE(obj.value(u"version").toInt(), 5);
         QVERIFY(!obj.value(u"skills").toObject().contains(u"language"));
         QCOMPARE(obj.value(u"subSkills").toObject().value(u"language").toArray().size(), 1);
         QCOMPARE(obj.value(u"stats").toObject().value(u"LUCK").toObject().value(u"initial").toInt(), 6);
@@ -164,7 +164,7 @@ private slots:
         QFile f(m_repo->filePath(c->id()));
         QVERIFY(f.open(QIODevice::ReadOnly));
         const QJsonObject obj = QJsonDocument::fromJson(f.readAll()).object();
-        QCOMPARE(obj.value(u"version").toInt(), 4);
+        QCOMPARE(obj.value(u"version").toInt(), 5);
         const QJsonArray weapons = obj.value(u"weapons").toArray();
         QCOMPARE(weapons.size(), 5);
         QCOMPARE(weapons[0].toObject(), (QJsonObject{{u"type"_s, u"heavy_pistol"_s}, {u"ammo"_s, 6}}));
@@ -312,7 +312,7 @@ private slots:
         QFile f(m_repo->filePath(c->id()));
         QVERIFY(f.open(QIODevice::ReadOnly));
         const QJsonObject obj = QJsonDocument::fromJson(f.readAll()).object();
-        QCOMPARE(obj.value(u"version").toInt(), 4);
+        QCOMPARE(obj.value(u"version").toInt(), 5);
         QCOMPARE(obj.value(u"role").toString(), u"rockerboy"_s);
         const QJsonObject stats = obj.value(u"stats").toObject();
         QCOMPARE(stats.size(), 10);
@@ -374,7 +374,7 @@ private slots:
             QFile f(m_repo->filePath(v4));
             QVERIFY(f.open(QIODevice::WriteOnly));
             f.write(R"({ "version": 4, "name": "Messy", "inventory": [
-                { "title": "Clé" },
+                { "title": "ClÃ©" },
                 { "description": "Sans titre" },
                 "garbage",
                 42
@@ -382,10 +382,69 @@ private slots:
         }
         const auto messy = m_repo->load(v4);
         QVERIFY(messy);
-        QCOMPARE(messy->inventory(), (QList<InventoryItem>{{u"Clé"_s, QString()},
+        QCOMPARE(messy->inventory(), (QList<InventoryItem>{{u"ClÃ©"_s, QString()},
                                                           {QString(), u"Sans titre"_s}}));
         QCOMPARE(messy->eddies(), 0); // missing = 0
         QCOMPARE(messy->rent(), 0);
+    }
+
+    void storiesRoundTripAndTolerance()
+    {
+        auto c = m_repo->create(u"Johnny"_s);
+        QVERIFY(c);
+        QVERIFY(m_repo->save(*c));
+        {
+            // Always written, empty list included.
+            QFile f(m_repo->filePath(c->id()));
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QJsonValue stories = QJsonDocument::fromJson(f.readAll()).object().value(u"stories");
+            QVERIFY(stories.isArray());
+            QVERIFY(stories.toArray().isEmpty());
+        }
+        c->addStory(u"Enfance"_s, u"Watson\nOrpheline"_s);
+        c->addStory(u"Premier job"_s, u"Livreuse"_s);
+        QVERIFY(m_repo->save(*c));
+        const auto loaded = m_repo->load(c->id());
+        QVERIFY(loaded);
+        QCOMPARE(loaded->stories(), c->stories());
+        {
+            QFile f(m_repo->filePath(c->id()));
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QJsonArray stories = QJsonDocument::fromJson(f.readAll()).object().value(u"stories").toArray();
+            QCOMPARE(stories.size(), 2);
+            QCOMPARE(stories[0].toObject(),
+                     (QJsonObject{{u"title"_s, u"Enfance"_s}, {u"description"_s, u"Watson\nOrpheline"_s}}));
+        }
+
+        // v4: no stories.
+        const QUuid v4 = QUuid::createUuid();
+        {
+            QFile f(m_repo->filePath(v4));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(R"({ "version": 4, "name": "Old", "inventory": [ { "title": "Lampe" } ] })");
+        }
+        const auto old = m_repo->load(v4);
+        QVERIFY(old);
+        QVERIFY(old->stories().isEmpty());
+        QCOMPARE(old->inventory().size(), 1);
+
+        // Non-object entries, empty fields and duplicate titles are dropped.
+        const QUuid v5 = QUuid::createUuid();
+        {
+            QFile f(m_repo->filePath(v5));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(R"({ "version": 5, "name": "Messy", "stories": [
+                { "title": "Exil", "description": "Badlands" },
+                { "title": "exil", "description": "Doublon" },
+                { "title": "Sans description" },
+                { "description": "Sans titre" },
+                "garbage",
+                42
+            ] })");
+        }
+        const auto messy = m_repo->load(v5);
+        QVERIFY(messy);
+        QCOMPARE(messy->stories(), (QList<Story>{{u"Exil"_s, u"Badlands"_s}}));
     }
 
     void moneyRoundTripAndTolerance()
