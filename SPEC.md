@@ -477,7 +477,7 @@ Mise en page inspirée de la fiche papier de Cyberpunk RED. Disposition vertical
 **Barre d'ajout** (en haut de page) :
 
 * Une `QComboBox` (`weaponTypeCombo`) liste toutes les armes du catalogue, **groupées par catégorie** : « Mêlée » (de la plus légère à la plus lourde), puis « Distance » (dans l'ordre du catalogue). Les titres de catégorie sont des éléments **non sélectionnables** (désactivés, en gras, dans le `QStandardItemModel` de la liste) ; la navigation au clavier les saute. Le premier élément sélectionnable est choisi par défaut.
-* Un bouton **« + »** juste à côté ajoute au personnage l'arme sélectionnée, avec un **chargeur plein** pour une arme à distance.
+* Un bouton **« Ajouter l'arme sélectionnée »** (`QToolButton`, `addWeapon`) juste à côté ajoute au personnage l'arme sélectionnée, avec un **chargeur plein** pour une arme à distance.
 
 **Table des armes** : sous la barre d'ajout, deux `QGroupBox`, **« Armes de mêlée »** puis **« Armes à distance »**. Chacune contient une ligne d'en-tête (titres des colonnes) puis une ligne par arme, dans l'ordre d'ajout ; les colonnes sont alignées (`QGridLayout`). Une section vide affiche « Aucune arme » en gris (rôle `PlaceholderText`).
 
@@ -506,7 +506,7 @@ Les champs non éditables sont des `QLineEdit` en `readOnly` avec `Qt::NoFocus` 
 
 #### Onglet Inventaire
 
-* **En haut de page**, un bouton **« + »** (`QToolButton`, infobulle « Ajouter un objet ») ouvre une pop-up modale **« Ajouter un objet »** (`InventoryItemDialog`) :
+* **En haut de page**, un bouton **« Ajouter un objet dans l'inventaire »** (`QToolButton`, `addItem`, infobulle « Ajouter un objet ») ouvre une pop-up modale **« Ajouter un objet »** (`InventoryItemDialog`) :
   * « Titre : » `QLineEdit` (obligatoire) et « Description : » `QPlainTextEdit` multiligne (facultative), puis OK / Annuler ;
   * **OK** est désactivé tant que le titre est vide ou ne contient que des espaces ;
   * à la validation, l'objet est ajouté en fin de liste (titre sans espaces aux extrémités, description sans espaces ni lignes vides finales) et la sauvegarde se déclenche ; si la pop-up est annulée ou fermée, **rien n'est créé** ;
@@ -515,10 +515,10 @@ Les champs non éditables sont des `QLineEdit` en `readOnly` avec `Qt::NoFocus` 
 * **Suppression (« − »)** : une confirmation est toujours demandée : « Supprimer l'objet Medkit ? » (même fonction de confirmation injectable, `setConfirmHandler`). Après suppression, les autres objets gardent leur ordre et la sauvegarde se déclenche.
 * Les objets ne sont pas modifiables après création (les supprimer puis les recréer).
 * **Finances**, en bas de page (sous les objets, après l'espace extensible) : une `QGroupBox` « Finances » avec un `QFormLayout` de deux champs modifiables, dans cet ordre :
-  * « Eddies : » (`eddiesSpin`) : l'argent disponible ;
+  * « Eddies : » (`eddiesSpin`) : l'argent disponible, en Eurodollars (infobulle « Argent disponible, en Eurodollars (aussi appelé ED ou eddies) ») ;
   * « Loyer mensuel : » (`rentSpin`) : le montant à payer chaque mois.
 
-  Ce sont des `ArrowSpinBox` de 0 à 999 999 999, suffixe « eb », séparateurs de milliers affichés, protégés par `WheelGuard`. Toute modification est enregistrée. Aucun calcul automatique (le loyer n'est jamais déduit des eddies).
+  Ce sont des `ArrowSpinBox` de 0 à 999 999 999, suffixe « ED », séparateurs de milliers affichés, protégés par `WheelGuard`. Toute modification est enregistrée. Aucun calcul automatique (le loyer n'est jamais déduit des eddies).
 
 #### Onglet Cybermatériel
 
@@ -767,12 +767,12 @@ Si le total est inférieur ou égal à 13 : `Manqué (DV 13).`
   * à la taille minimale, les 3 colonnes tiennent dans le viewport sans barre horizontale, et chaque `QLabel`, `QPushButton` et `QComboBox` de l'identité et des caractéristiques est entièrement visible et au moins à sa `minimumSizeHint()` ;
   * la fenêtre refuse un `resize()` plus petit que sa taille minimale ;
   * la liste d'ajout d'arme ne permet pas de sélectionner un titre de catégorie (ni au clavier, ni à la molette) ;
-  * « + » ajoute la bonne arme dans la bonne section, avec un chargeur plein ;
+  * le bouton « Ajouter l'arme sélectionnée » ajoute la bonne arme dans la bonne section, avec un chargeur plein ;
   * « − » demande confirmation (via `setConfirmHandler`) puis supprime ;
   * « Recharger » est désactivé quand le chargeur est plein ; 8 tirs vident un pistolet lourd et désactivent « Attaquer » ; la visée ajoute `- 8(Visée)` ;
   * en tir automatique, « Viser » est désactivé et une attaque consomme 10 munitions ; en tir de suppression, « Dégâts » est désactivé ;
-  * inventaire : « Aucun objet » au départ ; « + » validé ajoute une ligne « − », titre, description et sauvegarde ; « + » annulé n'ajoute rien ; « − » demande confirmation puis supprime en gardant l'ordre ; dans la pop-up, OK est désactivé tant que le titre est vide ou blanc ;
-  * « Finances » est sous les objets, dans la page Inventaire, avec Eddies puis Loyer ; une modification est enregistrée et la molette ne change pas les valeurs ;
+  * inventaire : « Aucun objet » au départ ; le bouton « Ajouter un objet dans l'inventaire » validé ajoute une ligne « − », titre, description et sauvegarde ; annulé, il n'ajoute rien ; « − » demande confirmation puis supprime en gardant l'ordre ; dans la pop-up, OK est désactivé tant que le titre est vide ou blanc ;
+  * « Finances » est sous les objets, dans la page Inventaire, avec Eddies puis Loyer, tous deux suffixés « ED » ; une modification est enregistrée et la molette ne change pas les valeurs ;
   * cybermatériel : 12 sections dans l'ordre en grille de 3 colonnes, toutes inactives au départ (« + » désactivé, emplacements libres grisés) ; total d'humanité au-dessus ; cocher active « + » ; un implant ajouté s'affiche avec nom, « −7 HUM » et description, met à jour « 1/4 » et le total, est enregistré, et désactive la case ; pop-up annulée → rien ; section pleine → « + » désactivé ; « − » demande confirmation, retire en gardant l'ordre, et la case redevient décochable une fois la section vide ; dans la pop-up, OK désactivé tant que le nom est vide, perte d'humanité 0–100 ;
   * histoires : « Aucune histoire » au départ ; le bouton validé ajoute un bloc (flèche à gauche du titre, « − » à droite, description dessous) et sauvegarde ; annulé → rien ; titre en doublon → avertissement, rien n'est ajouté ; un clic sur le titre ouvre un `QLineEdit`, Entrée enregistre le titre nettoyé, un doublon est refusé avec avertissement, un titre vide est refusé, Échap annule ; la description s'édite de même (Ctrl+Entrée) et une description vide est refusée ; la flèche pointe vers le haut quand la description est affichée et vers le bas quand elle est masquée, et l'état survit à la suppression d'une autre histoire ; « − » demande confirmation puis supprime ; fermer la fiche enregistre une description en cours d'édition ; dans la pop-up, OK désactivé tant qu'un champ est vide, titre pris → avertissement et pop-up toujours ouverte ;
   * passer d'un onglet à l'autre ne change pas la taille de la fenêtre, et aucune des cinq zones n'a de barre horizontale.

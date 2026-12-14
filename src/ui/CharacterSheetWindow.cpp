@@ -546,7 +546,7 @@ void CharacterSheetWindow::buildWeapons()
 
     auto *add = new QToolButton(container);
     add->setObjectName(u"addWeapon"_s);
-    add->setText(u"+"_s);
+    add->setText(u"Ajouter l'arme sélectionnée"_s);
     add->setToolTip(u"Ajouter l'arme sélectionnée"_s);
     bar->addWidget(m_weaponTypeCombo);
     bar->addWidget(add);
@@ -815,7 +815,7 @@ void CharacterSheetWindow::buildInventory()
     auto *bar = new QHBoxLayout;
     auto *add = new QToolButton(container);
     add->setObjectName(u"addItem"_s);
-    add->setText(u"+"_s);
+    add->setText(u"Ajouter un objet dans l'inventaire"_s);
     add->setToolTip(u"Ajouter un objet"_s);
     bar->addWidget(add);
     bar->addStretch(1);
@@ -837,14 +837,14 @@ void CharacterSheetWindow::buildInventory()
         auto *spin = new ArrowSpinBox(finances);
         spin->setObjectName(objectName);
         spin->setRange(0, Character::kMaxMoney);
-        spin->setSuffix(u" eb"_s);
+        spin->setSuffix(u" ED"_s);
         spin->setGroupSeparatorShown(true);
         spin->setValue(value);
         m_wheelGuard->protect(spin);
         return spin;
     };
     auto *eddies = makeMoneySpin(m_character.eddies(), u"eddiesSpin"_s);
-    eddies->setToolTip(u"Argent disponible, en eddies"_s);
+    eddies->setToolTip(u"Argent disponible, en Eurodollars (aussi appelé ED ou eddies)"_s);
     auto *rent = makeMoneySpin(m_character.rent(), u"rentSpin"_s);
     rent->setToolTip(u"Montant à payer chaque mois"_s);
     form->addRow(u"Eddies :"_s, eddies);
