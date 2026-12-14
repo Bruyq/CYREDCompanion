@@ -23,7 +23,7 @@ public:
     QString description() const;
     void setDescription(const QString &description);
 
-    // Collapsed: description hidden, arrow pointing up. Expanded (default): arrow down.
+    // Collapsed: description hidden, arrow pointing down. Expanded (default): arrow up.
     bool isCollapsed() const { return m_collapsed; }
     void setCollapsed(bool collapsed);
 

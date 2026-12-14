@@ -1179,11 +1179,11 @@ private slots:
         addStory(u"Enfance"_s, u"A"_s);
         addStory(u"Premier job"_s, u"B"_s);
         StoryWidget *story = stories()[0];
-        QCOMPARE(story->toggleButton()->arrowType(), Qt::DownArrow);
+        QCOMPARE(story->toggleButton()->arrowType(), Qt::UpArrow);
         QVERIFY(story->descriptionEdit()->isVisible());
 
         clickVisible(story->toggleButton());
-        QCOMPARE(story->toggleButton()->arrowType(), Qt::UpArrow);
+        QCOMPARE(story->toggleButton()->arrowType(), Qt::DownArrow);
         QVERIFY(!story->descriptionEdit()->isVisible());
         QVERIFY(story->titleEdit()->isVisible());
 
@@ -1197,7 +1197,7 @@ private slots:
         QVERIFY(!story->descriptionEdit()->isVisible());
 
         clickVisible(story->toggleButton());
-        QCOMPARE(story->toggleButton()->arrowType(), Qt::DownArrow);
+        QCOMPARE(story->toggleButton()->arrowType(), Qt::UpArrow);
         QVERIFY(story->descriptionEdit()->isVisible());
     }
 

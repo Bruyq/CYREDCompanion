@@ -79,7 +79,7 @@ void StoryWidget::setCollapsed(bool collapsed)
     m_collapsed = collapsed;
     if (collapsed)
         m_description->commit();
-    m_toggle->setArrowType(collapsed ? Qt::UpArrow : Qt::DownArrow);
+    m_toggle->setArrowType(collapsed ? Qt::DownArrow : Qt::UpArrow);
     m_toggle->setToolTip(collapsed ? u"Afficher la description"_s : u"Masquer la description"_s);
     m_description->setVisible(!collapsed);
 }
